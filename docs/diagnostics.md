@@ -10,16 +10,25 @@ In Task Scheduler Library, look for **BS Scarlett 2i2 Early Start** followed by 
 
 ## If Windows playback goes silent
 
-During playback the helper checks the queue, the Windows stream position and, where available, the [hardware frame counter](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclock2-getdeviceposition). A queue that won't accept audio or a counter that stops advancing for about 0.8 seconds triggers a reconnect. The hardware check starts after the counter has shown movement. The helper also watches for missing loopback packets while the virtual meter changes, and for a previously active Scarlett meter falling to zero for two seconds while the virtual meter remains active. Before reconnecting for a meter mismatch, it checks both endpoint volumes and the helper's mixer volume.
+During playback the helper checks the queue, the Windows stream position and, where available, the [hardware frame counter](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclock2-getdeviceposition). A queue that won't accept audio or a counter that stops advancing for about 0.8 seconds triggers a reconnect. The hardware check starts after the counter has shown movement. The helper also watches for missing loopback packets while the virtual meter shows repeated rises. If a previously active Scarlett meter falls to zero for two seconds, the helper checks for continuing signal in both the virtual meter and the audio packets. A fading meter over silent samples no longer triggers a reconnect. Before reconnecting for a meter mismatch, it checks both endpoint volumes and the helper's mixer volume.
 
 On recovery the helper releases both streams and waits 650 ms before trying again. Repeated failures slow retries to 1.5 seconds. The default device stays unchanged. If Windows continues to report progress and signal all the way to the USB driver, the helper cannot tell whether sound reaches the analogue outputs.
 
 Open **BS Scarlett 2i2 Windows Output** from Start.
 
 - If playback cuts out during a song, click **Save report** while the player is still running. This requests a snapshot without interrupting playback. Then click **Reconnect** to close and reopen the Windows route. You can also use **Reconnect BS Scarlett** from Start.
-- If sound fails after a pause, try **Keep Scarlett active between sounds**. Normally the helper releases the Scarlett after a second without audio. With this option on, the first sound opens a shared stream that stays open and plays silence during pauses, even if you later switch Windows outputs. It still yields to exclusive BS ASIO. This option is off by default because it can increase power use and delay sleep. Changing it briefly reopens the route.
+- If sound fails after a pause, try **Keep Scarlett USB active during silence**. Normally the helper releases the Scarlett after a second without audio. With this option on, the first sound opens a shared stream that stays open and plays silence during pauses, even if you later switch Windows outputs. It still yields to exclusive BS ASIO. This option is off by default because it can increase power use and delay sleep. Changing it briefly reopens the route.
 
 The helper keeps about a minute of numeric readings in memory. Reports under `%USERPROFILE%\CodexLocal\ScarlettDriver` contain meter peaks, packet age, queue depth, stream position, device frames and clock status. A peak of -1 means no reading. A stale device probe during idle time is expected. Each file retains the latest report of its kind.
+
+If you hear a scratch during music, click **Save report** within a minute. Look for increases in the last three columns around the time of the scratch. The counts reset when the Scarlett stream reopens.
+
+| Column | Meaning |
+| --- | --- |
+| `packet_signal` | At least one submitted sample reached about −60 dBFS since the previous reading. |
+| `empty_queues` | The helper found the playback queue empty as packets arrived less than 250 ms apart. Short pauses can also count. |
+| `dropped_frames` | Frames skipped because the playback queue lacked space for a whole packet. |
+| `input_discontinuities` | Loopback packets marked discontinuous by Windows after startup. |
 
 | File | When saved |
 | --- | --- |
@@ -59,7 +68,7 @@ The input and output latencies reported to Live are estimates. Measuring physica
 
 `TestUsb.exe` checks device matching and stereo PCM conversion without hardware. To test a release build before installing, start its Windows helper with `--run` while the installed helper is stopped. Run `TestRouting.exe --local <helper-process-id>` beside the new DLL to test that copy with the running helper.
 
-Run `TestRecovery.exe` from the Release build directory to simulate clock and queue stalls, missing packets, normal pauses and resumption. Add `--hardware` to exercise separate shared Scarlett streams with zero-valued samples. The test keeps a stream active through a pause and stops its own client to simulate a stall. It then substitutes a frozen device counter in the test process while the real Windows mixer advances. It checks that the helper's recovery loop detects the stall, saves the history under `verification`, reopens playback exactly once and observes both clocks moving. This test requires a working device counter. It does not change the default output or stop the installed helper.
+Run `TestRecovery.exe` from the Release build directory to simulate clock and queue stalls, missing packets, normal pauses and resumption. Add `--hardware` to exercise separate shared Scarlett streams with zero-valued samples. The test delays two batches of packets by 35 ms and checks for empty queues and dropped frames. It then keeps a stream active through a pause and stops its own client to simulate a stall. It then substitutes a frozen device counter in the test process while the real Windows mixer advances. It checks that the helper's recovery loop detects the stall, saves the history under `verification`, reopens playback exactly once and observes both clocks moving. This test requires a working device counter. It does not change the default output or stop the installed helper.
 
 For a silent hardware check of the playback handoff, close Live, disable the helper and run `%USERPROFILE%\CodexLocal\ScarlettDriver\public\build\Release\TestRouting.exe` after building. This checks simultaneous playback of the local ASIO DLL and a 48 kHz Windows stream, exclusive takeover, rejection of a second shared stream and recovery. It uses disposable settings under `verification` and substitutes silent packets for the virtual device.
 

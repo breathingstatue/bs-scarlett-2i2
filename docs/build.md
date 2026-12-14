@@ -29,13 +29,13 @@ The verification executable runs without elevation. It exercises both wizard sel
 ### Publishing a GitHub release
 
 1. Commit the project source, documentation and scripts. Keep the vendor binaries, personal settings, compiler, build directories and reports outside Git.
-2. Tag the exact revision used to build the installer. For this release use `v0.5.2`.
+2. Tag the exact revision used to build the installer. For this release use `v0.5.3`.
 3. Attach all three files from the release directory alongside the build directory. The default is `%USERPROFILE%\CodexLocal\ScarlettDriver\public\release`.
 
 | Asset | Purpose |
 | --- | --- |
-| BS-Scarlett-2i2-0.5.2-Setup.exe | Installer with optional VB-CABLE |
-| `BS-Scarlett-2i2-0.5.2-source.zip` | Matching source, project scripts, GPL and the three ASIO SDK headers with their licence |
+| BS-Scarlett-2i2-0.5.3-Setup.exe | Installer with optional VB-CABLE |
+| `BS-Scarlett-2i2-0.5.3-source.zip` | Matching source, project scripts, GPL and the three ASIO SDK headers with their licence |
 | `SHA256SUMS.txt` | SHA-256 values for the two assets |
 
 GitHub’s automatically generated archives contain only the Git files. Keep the separate matching source ZIP available with the binary release. Preserve the [third-party notices](../THIRD_PARTY.md) and check current redistribution terms before publishing.
@@ -43,7 +43,7 @@ GitHub’s automatically generated archives contain only the Git files. Keep the
 Use the following command in the download directory to compare the installer hash with `SHA256SUMS.txt`.
 
 ~~~powershell
-Get-FileHash .\BS-Scarlett-2i2-0.5.2-Setup.exe -Algorithm SHA256
+Get-FileHash .\BS-Scarlett-2i2-0.5.3-Setup.exe -Algorithm SHA256
 ~~~
 
 ## Runtime checks
