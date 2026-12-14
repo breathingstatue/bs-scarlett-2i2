@@ -1,5 +1,13 @@
 # Playback and diagnostics
 
+## If sound starts late after sign-in
+
+With **DAW and Windows**, check `%USERPROFILE%\CodexLocal\ScarlettDriver\early-start.txt` after signing in. The latest run shows the local time the task started, whether it launched first-run setup or normal playback, and when it observed the stereo route connect. A connected route means the helper opened the virtual cable and found the physical output. It does not confirm audible sound at the speakers.
+
+The launcher checks for a connection for up to 45 seconds after starting the helper. The helper works independently during that time and can keep retrying afterwards. If the report says the helper was already running, another startup entry got there first.
+
+In Task Scheduler Library, look for **BS Scarlett 2i2 Early Start** followed by your Windows user SID. Disabling just the task leaves ordinary startup available. The launcher respects the audio startup switch in Windows. To remove the task and stop the helper, choose **Disable output** in BS Scarlett 2i2 Windows Output. Enabling output again registers the task. If task creation is unavailable, the regular startup entry still works.
+
 ## If Windows playback goes silent
 
 During playback the helper checks the queue, the Windows stream position and, where available, the [hardware frame counter](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclock2-getdeviceposition). A queue that won't accept audio or a counter that stops advancing for about 0.8 seconds triggers a reconnect. The hardware check starts after the counter has shown movement. The helper also watches for missing loopback packets while the virtual meter changes, and for a previously active Scarlett meter falling to zero for two seconds while the virtual meter remains active. Before reconnecting for a meter mismatch, it checks both endpoint volumes and the helper's mixer volume.
@@ -29,7 +37,15 @@ For a live comparison without opening another audio stream, pipe `ScarlettWindow
 3. Turn on **Play simultaneous audio with Windows** to hear both Live and Windows through the Scarlett. Turn it off for exclusive ASIO playback. The helper then releases the Scarlett and discards Windows playback during the exclusive session. Windows playback resumes automatically when Live releases its audio engine. Stopping the transport may leave the audio engine open. The option only affects audio sent to the Scarlett. Recording keeps exclusive access to the analogue inputs in both modes.
 4. Click **OK** between takes. The driver asks Live to reopen its audio engine. If the host leaves the previous settings active, reselect the driver in Audio preferences. Changes saved from the standalone **BS Scarlett 2i2 Settings** shortcut apply at the next stream start for sharing and the next driver open for buffer size.
 
-Sharing is off by default. Upgrades preserve the earlier **Share outputs with Windows** setting. You can also use **Speakers (Focusrite USB Audio)** directly for Windows without the helper. When using exclusive mode, ensure Windows allows exclusive control of the physical Scarlett speakers and close other applications using them directly.
+Sharing is off by default. Upgrades preserve the earlier **Share outputs with Windows** setting. You can also use the physical speakers directly for Windows without the helper. When using exclusive mode, ensure Windows allows exclusive control of the physical Scarlett speakers and close other applications using them directly.
+
+## USB audio detection
+
+BS Scarlett checks active Windows audio devices each time it opens a stream. It accepts the existing adapter and the Windows USB Audio 2.0 interface for the 3rd Gen 2i2 (USB VID 1235, PID 8210, interface 00). Setup leaves the USB binding unchanged. Multiple matching outputs or inputs can prevent selection. Disconnect extra interfaces and reopen the DAW if this happens.
+
+The DAW always uses packed 24-bit samples. In exclusive mode the hardware may require 24 valid bits in a 32-bit slot. The session report shows the render and capture client widths in bits. A value of zero means that stream was not opened. Shared playback can use Windows format conversion.
+
+Windows can briefly invalidate newly created audio devices. If you just connected the interface, wait for both inputs and outputs to appear and stabilise before opening your DAW. If the DAW reports an unavailable device, reselect BS Scarlett once Windows finishes setup.
 
 The output endpoint supplies the pacing clock even when only inputs are selected. Recording additionally opens the capture endpoint. If Windows reports an endpoint is busy, release it in the other application and reopen the driver.
 
@@ -40,6 +56,8 @@ The worker uses a high-resolution timer and the Windows Pro Audio scheduling cla
 The input and output latencies reported to Live are estimates. Measuring physical round-trip latency requires an analogue loopback. The stream clock uses a sample-frame counter and performance-counter timestamps at host callbacks.
 
 ## Diagnostics
+
+`TestUsb.exe` checks device matching and stereo PCM conversion without hardware. To test a release build before installing, start its Windows helper with `--run` while the installed helper is stopped. Run `TestRouting.exe --local <helper-process-id>` beside the new DLL to test that copy with the running helper.
 
 Run `TestRecovery.exe` from the Release build directory to simulate clock and queue stalls, missing packets, normal pauses and resumption. Add `--hardware` to exercise separate shared Scarlett streams with zero-valued samples. The test keeps a stream active through a pause and stops its own client to simulate a stall. It then substitutes a frozen device counter in the test process while the real Windows mixer advances. It checks that the helper's recovery loop detects the stall, saves the history under `verification`, reopens playback exactly once and observes both clocks moving. This test requires a working device counter. It does not change the default output or stop the installed helper.
 

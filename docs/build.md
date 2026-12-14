@@ -29,13 +29,13 @@ The verification executable runs without elevation. It exercises both wizard sel
 ### Publishing a GitHub release
 
 1. Commit the project source, documentation and scripts. Keep the vendor binaries, personal settings, compiler, build directories and reports outside Git.
-2. Tag the exact revision used to build the installer. For this release use `v0.4.0`.
+2. Tag the exact revision used to build the installer. For this release use `v0.5.1`.
 3. Attach all three files from the release directory alongside the build directory. The default is `%USERPROFILE%\CodexLocal\ScarlettDriver\public\release`.
 
 | Asset | Purpose |
 | --- | --- |
-| BS-Scarlett-2i2-0.4.0-Setup.exe | Installer with optional VB-CABLE |
-| `BS-Scarlett-2i2-0.4.0-source.zip` | Matching source, project scripts, GPL and the three ASIO SDK headers with their licence |
+| BS-Scarlett-2i2-0.5.1-Setup.exe | Installer with optional VB-CABLE |
+| `BS-Scarlett-2i2-0.5.1-source.zip` | Matching source, project scripts, GPL and the three ASIO SDK headers with their licence |
 | `SHA256SUMS.txt` | SHA-256 values for the two assets |
 
 GitHub’s automatically generated archives contain only the Git files. Keep the separate matching source ZIP available with the binary release. Preserve the [third-party notices](../THIRD_PARTY.md) and check current redistribution terms before publishing.
@@ -43,9 +43,15 @@ GitHub’s automatically generated archives contain only the Git files. Keep the
 Use the following command in the download directory to compare the installer hash with `SHA256SUMS.txt`.
 
 ~~~powershell
-Get-FileHash .\BS-Scarlett-2i2-0.4.0-Setup.exe -Algorithm SHA256
+Get-FileHash .\BS-Scarlett-2i2-0.5.1-Setup.exe -Algorithm SHA256
 ~~~
 
 ## Runtime checks
+
+The Windows mode registers **BS Scarlett 2i2 Early Start** for the installation account. Its only action runs the installed `ScarlettWindows.exe --early-start` at sign-in under that user's interactive token. The audio-only launcher checks the exact startup command and Windows startup approval before starting `--first-run` or `--run`. It never executes arbitrary registry commands. The normal Windows startup entry remains as a fallback. The installer leaves unrelated tasks alone.
+
+`TestStartup.exe` checks both launch modes, paths with spaces, disabled startup, existing instances and modified commands. After installing, compare the timestamps in [the startup report](diagnostics.md) with sign-in time. Check both the first sign-in after restarting and a later sign-in.
+
+The optional setup argument `/BSMODE=windows` preselects **DAW and Windows**. Without it, upgrades detect an existing Windows helper startup entry. New installations default to **DAW only**. The user can change the selection in the wizard.
 
 See [diagnostics](diagnostics.md) for the optional hardware tests. The installer registers a volatile machine key to prevent the new driver from opening during the same boot. After a Windows restart the key is gone. The Windows option registers a first-run command for the installing account. At sign-in it waits for the cable, disables the standard 16-channel playback endpoint if present, labels the stereo endpoint and replaces its own startup command with the normal helper command. The helper waits for the physical interface if it is disconnected.
