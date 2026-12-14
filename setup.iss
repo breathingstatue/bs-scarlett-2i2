@@ -1,9 +1,9 @@
 [Setup]
 AppId=Scarlett2i2Personal
 AppName=BS Scarlett 2i2
-AppVersion=0.5.1
+AppVersion=0.5.2
 AppPublisher=Breathing Statue
-VersionInfoVersion=0.5.1.0
+VersionInfoVersion=0.5.2.0
 VersionInfoCompany=Breathing Statue
 AppCopyright=Copyright (C) 2026 Breathing Statue
 MinVersion=10.0.22000
@@ -21,7 +21,8 @@ CloseApplications=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#BuildDir}
-OutputBaseFilename=BS-Scarlett-2i2-0.5.1-Setup
+OutputBaseFilename=BS-Scarlett-2i2-0.5.2-Setup
+SetupIconFile=wrench-windows.ico
 UninstallDisplayIcon={app}\ScarlettSettings.exe
 
 [Messages]
@@ -53,7 +54,7 @@ Root: HKLM64; Subkey: "SOFTWARE\Classes\CLSID\{{106C2CFB-821B-4398-ABC0-3E8971AB
 Root: HKLM64; Subkey: "SOFTWARE\Classes\CLSID\{{106C2CFB-821B-4398-ABC0-3E8971ABCA61}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Both"
 
 [Icons]
-Name: "{group}\BS Scarlett 2i2 Settings"; Filename: "{app}\ScarlettSettings.exe"
+Name: "{group}\BS Scarlett 2i2 Settings"; Filename: "{app}\ScarlettSettings.exe"; IconFilename: "{app}\ScarlettSettings.exe"; IconIndex: 0
 Name: "{group}\BS Scarlett 2i2 Windows Output"; Filename: "{app}\ScarlettWindows.exe"; Check: WithWindows
 Name: "{group}\Reconnect BS Scarlett"; Filename: "{app}\ScarlettWindows.exe"; Parameters: "--reconnect"; Check: WithWindows
 

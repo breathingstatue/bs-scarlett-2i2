@@ -173,6 +173,7 @@ void refresh(HWND window) {
 
 INT_PTR CALLBACK outputDialog(HWND window, UINT msg, WPARAM command, LPARAM data) {
     if (msg == WM_INITDIALOG) {
+        setScarlettIcons(window, GetModuleHandleW(nullptr));
         SetWindowLongPtrW(window, DWLP_USER, data);
         CheckDlgButton(window, IDC_KEEP_ACTIVE, keepOutputActive() ? BST_CHECKED : BST_UNCHECKED);
         refresh(window);

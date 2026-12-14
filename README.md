@@ -17,11 +17,13 @@ Connect your 2i2 and give Windows a moment to set it up. In **Settings → Syste
 
 BS Scarlett automatically detects the interface, including when Windows uses its built-in USB Audio 2.0 support. Leave your existing USB setup in place. If you have several audio interfaces connected, keep just one 2i2 connected while setting up.
 
-**New in 0.5.1** — The **DAW and Windows** option includes BS Early Start. It starts the audio helper at sign-in, including the first sign-in after installation. Windows can still take a moment to initialise the interface and virtual cable.
+The **DAW and Windows** option includes BS Early Start. It starts the audio helper at sign-in, including the first sign-in after installation. Windows can still take a moment to initialise the interface and virtual cable.
+
+**New in 0.5.2** — Look for the wrench icon on the installer, **BS Scarlett 2i2 Settings** and **Windows Output**.
 
 ## Install
 
-1. In **Releases**, download `BS-Scarlett-2i2-0.5.1-Setup.exe`. The project installer is unsigned. Check its SHA-256 against `SHA256SUMS.txt`. Save your work and close your DAW.
+1. In **Releases**, download `BS-Scarlett-2i2-0.5.2-Setup.exe`. The project installer is unsigned. Check its SHA-256 against `SHA256SUMS.txt`. Save your work and close your DAW.
 2. Run Setup with administrator approval. Choose the option that fits your setup.
 
 | Option | What it installs | Choose it when… |

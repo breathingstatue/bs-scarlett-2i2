@@ -12,6 +12,7 @@ void showMode(HWND window) {
 }
 INT_PTR CALLBACK dialogProc(HWND window, UINT message, WPARAM command, LPARAM data) {
     if (message == WM_INITDIALOG) {
+        setScarlettIcons(window, reinterpret_cast<HINSTANCE>(&__ImageBase));
         auto setting = reinterpret_cast<StreamSettings*>(data);
         SetWindowLongPtrW(window, DWLP_USER, data);
         wchar_t module[32768]{};

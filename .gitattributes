@@ -1,4 +1,5 @@
 * text=auto
+*.ico binary
 *.ps1 text eol=crlf
 *.iss text eol=crlf
 *.rc text eol=crlf
