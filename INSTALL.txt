@@ -1,0 +1,26 @@
+BS Scarlett 2i2 0.4.0
+By Breathing Statue
+
+An independent project for the Focusrite Scarlett 2i2 (3rd Gen).
+Designed for x64 audio software on Windows 11 on Arm.
+Install Focusrite USB Audio separately before using this driver.
+
+DAW only
+Two inputs and two outputs at 44.1 kHz. No virtual cable required.
+
+DAW and Windows
+Adds a stereo Windows playback device. This option takes over the
+standard VB-CABLE stereo output and disables CABLE In 16ch. It can
+affect other apps that use this cable. The helper starts at sign-in.
+
+VB-CABLE is donationware by VB-Audio. Contributions are welcome.
+Download, donate or purchase a licence at www.vb-cable.com.
+Professional deployments may require paid licences. Review the
+terms at https://vb-audio.com/Services/licensing.htm before use.
+
+BS Scarlett 2i2 is free software under GNU GPL version 3.
+The ASIO SDK is by Steinberg Media Technologies GmbH.
+ASIO is a registered trademark of Steinberg Media Technologies GmbH.
+The optional VB-CABLE package has its own licence.
+
+Restart Windows after installing, even if you select Restart later.
