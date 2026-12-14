@@ -111,8 +111,10 @@ bool forward(IMMDeviceEnumerator* devices, HANDLE stop, HANDLE reconnect, HANDLE
             if (meter && FAILED(meter->GetPeakValue(&input))) input = -1;
             if (playback && outputMeter && FAILED(outputMeter->GetPeakValue(&output))) output = -1;
             history.push(now, watchdog.lastPacket, playback.get(), input, output);
-            if (playback && now - playback->lastPacket < 100 && input >= 0 && output >= 0 &&
-                signal.lost(now, input, output) && audible(source.Get()) && audible(destination.Get()) &&
+            const bool active = playback && playback->packetSignal && now - playback->lastPacket < 100;
+            if (playback) playback->packetSignal = false;
+            if (playback && signal.lost(now, input, output, active) &&
+                audible(source.Get()) && audible(destination.Get()) &&
                 sessionAudible(playback->client.Get()))
                 throw Failure{"Virtual output active but Focusrite meter went silent", HRESULT_FROM_WIN32(ERROR_TIMEOUT)};
         }

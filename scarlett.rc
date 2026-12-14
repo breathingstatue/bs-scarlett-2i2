@@ -4,8 +4,8 @@
 IDI_SCARLETT ICON "wrench-windows.ico"
 
 1 VERSIONINFO
-FILEVERSION 0,5,2,0
-PRODUCTVERSION 0,5,2,0
+FILEVERSION 0,5,3,0
+PRODUCTVERSION 0,5,3,0
 FILEOS VOS_NT_WINDOWS32
 #ifdef ScarlettPersonal_EXPORTS
 FILETYPE VFT_DLL
@@ -18,9 +18,9 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "CompanyName", "Breathing Statue"
-            VALUE "FileVersion", "0.5.2.0"
+            VALUE "FileVersion", "0.5.3.0"
             VALUE "ProductName", "BS Scarlett 2i2"
-            VALUE "ProductVersion", "0.5.2"
+            VALUE "ProductVersion", "0.5.3"
         END
     END
     BLOCK "VarFileInfo"
@@ -51,8 +51,8 @@ FONT 9, "Segoe UI"
 BEGIN
     GROUPBOX "Windows playback", -1, 9, 6, 248, 76
     LTEXT "", IDC_STATUS, 18, 19, 229, 58
-    CONTROL "Keep Scarlett active between sounds", IDC_KEEP_ACTIVE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 10, 89, 246, 13
-    LTEXT "Sends silence during pauses. Uses more power and may delay sleep. Changing this briefly restarts playback.", -1, 20, 105, 236, 28
+    CONTROL "Keep Scarlett USB active during silence", IDC_KEEP_ACTIVE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 10, 89, 246, 13
+    LTEXT "Sends silence to help prevent USB power saving. Uses more power and may delay sleep. Changing this briefly restarts playback.", -1, 20, 105, 236, 28
     LTEXT "Save recent meter and clock readings without restarting audio.", -1, 10, 135, 174, 25
     PUSHBUTTON "Save report", IDC_SNAPSHOT, 191, 137, 66, 15
     PUSHBUTTON "Windows Sound", IDC_SOUND, 10, 164, 72, 15

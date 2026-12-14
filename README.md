@@ -19,11 +19,11 @@ BS Scarlett automatically detects the interface, including when Windows uses its
 
 The **DAW and Windows** option includes BS Early Start. It starts the audio helper at sign-in, including the first sign-in after installation. Windows can still take a moment to initialise the interface and virtual cable.
 
-**New in 0.5.2** — Look for the wrench icon on the installer, **BS Scarlett 2i2 Settings** and **Windows Output**.
+**New in 0.5.3** — Windows playback now checks the audio samples before reconnecting after a sound fades. A larger buffer helps cover brief scheduling delays during music. ASIO latency settings are unchanged.
 
 ## Install
 
-1. In **Releases**, download `BS-Scarlett-2i2-0.5.2-Setup.exe`. The project installer is unsigned. Check its SHA-256 against `SHA256SUMS.txt`. Save your work and close your DAW.
+1. In **Releases**, download `BS-Scarlett-2i2-0.5.3-Setup.exe`. The project installer is unsigned. Check its SHA-256 against `SHA256SUMS.txt`. Save your work and close your DAW.
 2. Run Setup with administrator approval. Choose the option that fits your setup.
 
 | Option | What it installs | Choose it when… |
@@ -52,12 +52,12 @@ Change these settings in **Hardware Setup** between takes. Inputs remain exclusi
 
 BS Early Start uses a scheduled task for the installing user. It runs with normal permissions on battery or AC power. The regular Windows startup entry stays available as a fallback. To use regular startup alone, disable **BS Scarlett 2i2 Early Start** for your account in Task Scheduler. **DAW only** installs no startup task.
 
-The helper forwards the stereo virtual mix to the interface using [WASAPI loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording). Protected streams may be unavailable. The helper buffers about 30 ms to accommodate clock drift. Monitor instruments through your DAW or the hardware.
+The helper forwards the stereo virtual mix to the interface using [WASAPI loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording). Protected streams may be unavailable. The helper buffers about 50 ms to accommodate clock drift. Monitor instruments through your DAW or the hardware.
 
 If playback cuts out, the helper checks for stalled clocks, a blocked queue and missing audio packets. It can reopen the route automatically. Windows can still report healthy audio while the analogue outputs are silent.
 
 - If sound stays off, leave the player running. Open **BS Scarlett 2i2 Windows Output** from Start, click **Save report**, then **Reconnect**.
-- If sound fails after pauses, try **Keep Scarlett active between sounds**. It uses more power and may delay sleep.
+- If sound fails after pauses, try **Keep Scarlett USB active during silence**. It uses more power and may delay sleep.
 - If the stereo output is missing, check **Windows Sound → More sound settings → Playback**. Enable **CABLE Input** and disable **CABLE In 16ch**. Open **BS Scarlett 2i2 Windows Output** and enable the output. If automatic naming fails, rename the stereo endpoint to **BS Scarlett 2i2** manually. Windows endpoint naming and visibility use an undocumented policy interface that may change.
 
 Settings and numeric reports are in `%USERPROFILE%\CodexLocal\ScarlettDriver`. The helper does not save audio recordings. See [diagnostics and tests](docs/diagnostics.md) before opening an issue. Include your Windows version, processor architecture, interface generation, DAW, buffer size and steps to reproduce. Review reports before posting them.

@@ -31,24 +31,24 @@ struct PlaybackWatchdog {
 struct LoopbackWatchdog {
     uint64_t lastProbe{}, lastPacket{}, activeSince{};
     float previousPeak{};
-    unsigned changes{};
+    unsigned rises{};
 
     void received(uint64_t now) {
         lastPacket = activeSince = now;
-        changes = 0;
+        rises = 0;
     }
 
     // Loopback can be completely idle. Require independent evidence of
-    // changing audio on the cable, even if a meter holds its last peak.
+    // new audio on the cable. A held peak can decay for many seconds.
     bool missing(uint64_t now, float peak) {
-        const bool changed = peak != previousPeak;
-        if (now - lastProbe > 250 || peak == 0) {
+        const bool rising = peak > previousPeak;
+        if (now - lastProbe > 250 || peak < 0.001f) {
             activeSince = now;
-            changes = 0;
-        } else if (changed) ++changes;
+            rises = 0;
+        } else if (rising) ++rises;
         lastProbe = now;
         previousPeak = peak;
-        return changed && changes >= 3 && now - activeSince >= 1000;
+        return rising && rises >= 2 && now - activeSince >= 1000;
     }
 };
 
@@ -58,10 +58,11 @@ struct OutputWatchdog {
     uint64_t lastProbe{}, lastGood{};
     bool armed{};
 
-    bool lost(uint64_t now, float input, float output) {
-        if (now - lastProbe > 350 || input < 0.001f || output > 0) lastGood = now;
+    bool lost(uint64_t now, float input, float output, bool packetSignal) {
+        const bool active = packetSignal && input >= 0.001f;
+        if (now - lastProbe > 350 || !active || output != 0) lastGood = now;
         lastProbe = now;
-        if (input >= 0.001f && output > 0) armed = true;
+        if (active && output > 0) armed = true;
         if (!armed || now - lastGood < 2000) return false;
         armed = false;
         return true;

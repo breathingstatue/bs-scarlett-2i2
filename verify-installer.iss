@@ -1,7 +1,7 @@
 ; Non-elevated check for the shared wizard and payload. No system changes.
 [Setup]
 AppName=BS Scarlett package check
-AppVersion=0.5.2
+AppVersion=0.5.3
 DefaultDirName={tmp}\PackageCheck
 OutputDir={#BuildDir}
 OutputBaseFilename=VerifyPackage

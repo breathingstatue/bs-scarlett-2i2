@@ -10,7 +10,7 @@ $BuildRoot = [IO.Path]::GetFullPath($BuildRoot)
 $PackageCache = [IO.Path]::GetFullPath($PackageCache)
 $build = Join-Path $BuildRoot 'build'
 $out = Join-Path $BuildRoot 'release'
-$name = 'BS-Scarlett-2i2-0.5.2'
+$name = 'BS-Scarlett-2i2-0.5.3'
 & "$PSScriptRoot\build.ps1" -InnoCompiler $InnoCompiler -BuildRoot $BuildRoot -PackageCache $PackageCache
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 $cable = Join-Path $PackageCache 'VBCABLE_Driver_Pack46.zip'

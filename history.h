@@ -8,10 +8,11 @@ namespace scarlett {
 struct PlaybackHistory {
     struct Reading {
         ULONGLONG time{}, lastPacket{}, stream{}, device{}, probe{};
+        ULONGLONG emptyQueues{}, droppedFrames{}, discontinuities{};
         UINT queued{};
         HRESULT status{};
         float input{}, output{};
-        bool open{};
+        bool open{}, packetSignal{};
     };
     std::array<Reading, 300> readings{};
     size_t count{};
@@ -31,6 +32,10 @@ struct PlaybackHistory {
         sample.probe = playback->deviceProgress.lastProbe;
         sample.status = playback->deviceStatus;
         sample.queued = playback->lastQueued;
+        sample.packetSignal = playback->packetSignal;
+        sample.emptyQueues = playback->emptyQueues;
+        sample.droppedFrames = playback->droppedFrames;
+        sample.discontinuities = playback->discontinuities;
     }
 
     void save(const wchar_t* name, const char* reason) const noexcept {
@@ -46,7 +51,8 @@ struct PlaybackHistory {
             std::ofstream out(folder / name);
             out << stamp << " local time | " << reason << "\n"
                 << "ms_before_last,virtual_peak,scarlett_peak,packet_age_ms,open,queue_frames,"
-                   "stream_position,device_frames,device_probe_age_ms,device_hresult\n";
+                   "stream_position,device_frames,device_probe_age_ms,device_hresult,"
+                   "packet_signal,empty_queues,dropped_frames,input_discontinuities\n";
             for (size_t i = count - std::min(count, readings.size()); i < count; ++i) {
                 const auto& s = readings[i % readings.size()];
                 out << last - s.time << ',' << s.input << ',' << s.output << ',';
@@ -56,7 +62,9 @@ struct PlaybackHistory {
                     out << ',' << s.queued << ',' << s.stream << ',' << s.device << ',';
                     if (s.probe) out << s.time - s.probe;
                     out << ",0x" << std::hex << static_cast<unsigned long>(s.status) << std::dec;
-                } else out << ",,,,,";
+                    out << ',' << s.packetSignal << ',' << s.emptyQueues << ',' << s.droppedFrames
+                        << ',' << s.discontinuities;
+                } else out << ",,,,,,,,,";
                 out << '\n';
             }
         } catch (...) {} // Logging cannot prevent recovery.

@@ -11,7 +11,71 @@ void require(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
 
+void testPlaybackTiming() {
+    require(PlaybackTiming::cushion(1000, 48000) == 500, "Small buffer limit");
+    for (UINT rate : {44100u, 48000u}) {
+        const UINT capacity = rate * 160 / 1000;
+        const UINT target = PlaybackTiming::cushion(capacity, rate);
+        const UINT frames = rate / 100;
+        require(target == 5 * frames, "Windows playback cushion");
+        // Simulate five minutes with opposing clock offsets and occasional
+        // 40 ms scheduler delays followed by a burst of queued packets.
+        for (double drift : {-0.0004, 0.0004}) {
+            PlaybackTiming timing;
+            double queue = target;
+            unsigned pending = 0;
+            for (UINT ms = 0; ms < 300000; ms += 10) {
+                if (ms) queue -= frames * (1.0 + drift + timing.applied);
+                require(queue > 0, "Playback ran dry during scheduler delay");
+                ++pending;
+                if (ms % 30000 >= 15000 && ms % 30000 < 15040) continue;
+                for (; pending; --pending) {
+                    timing.adjust(ms, static_cast<UINT>(queue), target, rate);
+                    require(std::abs(timing.applied) <= 0.003f, "Clock adjustment exceeded bounds");
+                    queue += frames;
+                    require(queue <= capacity, "Packet burst overflowed render queue");
+                }
+            }
+            require(std::abs(queue - frames - target) < frames, "Queue drifted away from target");
+        }
+    }
+}
+
+void testMeterTail() {
+    WAVEFORMATEXTENSIBLE mix{};
+    mix.Format = {WAVE_FORMAT_EXTENSIBLE, 2, 48000, 384000, 8, 32, 22};
+    mix.SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+    float samples[]{0.f, 0.f, 0.f, -0.3f};
+    auto packet = reinterpret_cast<const BYTE*>(samples);
+    require(packetHasSignal(packet, 2, 0, mix.Format), "Missed right channel signal");
+    require(!packetHasSignal(packet, 2, AUDCLNT_BUFFERFLAGS_SILENT, mix.Format), "Flagged silence");
+    require(!packetHasSignal(nullptr, 2, AUDCLNT_BUFFERFLAGS_SILENT, mix.Format), "Null silence");
+    OutputWatchdog output;
+    LoopbackWatchdog cable;
+    cable.received(1000);
+    require(!output.lost(1000, 0.122807f, 0.0011f, true), "Test sound");
+    samples[3] = 2.33e-10f;
+    // The test chime has ended but the cable meter still shows a decaying peak.
+    float peak = 0.122807f;
+    for (UINT ms = 1100; ms <= 6000; ms += 100) {
+        peak *= 0.925f;
+        require(!cable.missing(ms, peak), "Meter decay treated as missing loopback");
+        if (ms % 200 == 0)
+            require(!output.lost(ms, peak, 0, packetHasSignal(packet, 2, 0, mix.Format)),
+                    "False reconnect after test sound");
+    }
+    mix.SubFormat = KSDATAFORMAT_SUBTYPE_PCM;
+    mix.Format.wBitsPerSample = 24;
+    mix.Format.nBlockAlign = 6;
+    BYTE pcm[]{0, 0, 0, 0, 0, 0x80};
+    require(packetHasSignal(pcm, 1, 0, mix.Format), "Packed PCM signal");
+    pcm[5] = 0;
+    require(!packetHasSignal(pcm, 1, 0, mix.Format), "Packed PCM silence");
+}
+
 void testWatchdogs() {
+    testPlaybackTiming();
+    testMeterTail();
     require(isWideCable(L"VBAudioVACWDM", L"CABLE In 16 Ch", L""), "Pack 46 wide output");
     require(isWideCable(L"VBAudioVACWDM", L"CABLE In 16ch", L""), "Windows wide output");
     require(!isWideCable(L"VBAudioVACWDM", L"CABLE Input", L""), "Stereo output");
@@ -50,12 +114,12 @@ void testWatchdogs() {
     require(!cable.missing(7110, 0.4f), "Packet clears missing loopback");
     OutputWatchdog signal;
     for (uint64_t t = 1000; t <= 4000; t += 200)
-        require(!signal.lost(t, 0.3f, 0), "Unsupported output meter");
-    require(!signal.lost(4200, 0.2f, 0.1f), "Healthy output signal");
+        require(!signal.lost(t, 0.3f, 0, true), "Unsupported output meter");
+    require(!signal.lost(4200, 0.2f, 0.1f, true), "Healthy output signal");
     for (uint64_t t = 4400; t <= 8000; t += 200)
-        require(!signal.lost(t, 0, 0), "Ordinary silence");
+        require(!signal.lost(t, 0, 0, false), "Ordinary silence");
     for (uint64_t t = 8200; t <= 12000; t += 200)
-        require(signal.lost(t, 0.2f, 0) == (t == 10000), "Output signal loss should trigger once");
+        require(signal.lost(t, 0.2f, 0, true) == (t == 10000), "Output signal loss should trigger once");
     PlaybackHistory history;
     for (uint64_t t = 200; t <= 62000; t += 200)
         history.push(t, t - 10, nullptr, 0.2f, -1);
@@ -76,6 +140,27 @@ struct FrozenClock final : Microsoft::WRL::RuntimeClass<
     }
 };
 
+// A relative Sleep(10) can take 15.6 ms on this machine, starving even a
+// healthy stream. Pace the test's 480-frame packets against one fixed clock.
+struct PacketTimer {
+    Handle timer{CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                        TIMER_MODIFY_STATE | SYNCHRONIZE)};
+    const uint64_t hz = frequency();
+    const uint64_t start = ticks();
+    uint64_t nextMs{};
+
+    void wait(unsigned extraMs = 0) {
+        nextMs += 10;
+        const auto elapsed = nanoseconds(ticks() - start, hz) / 100;
+        const auto deadline = (nextMs + extraMs) * 10000;
+        if (deadline <= elapsed) return;
+        LARGE_INTEGER due{};
+        due.QuadPart = -static_cast<LONGLONG>(deadline - elapsed);
+        require(SetWaitableTimer(timer.value, &due, 0, nullptr, nullptr, FALSE) &&
+                WaitForSingleObject(timer.value, 1000) == WAIT_OBJECT_0, "Test packet timer");
+    }
+};
+
 void testAutomaticRecovery(IMMDevice* output, WAVEFORMATEX& format) {
     auto profile = localFolder() / L"verification" / (L"recovery-" + std::to_wstring(ticks()));
     require(SetEnvironmentVariableW(L"USERPROFILE", profile.c_str()) != FALSE, "Set test profile");
@@ -89,6 +174,7 @@ void testAutomaticRecovery(IMMDevice* output, WAVEFORMATEX& format) {
         Playback stream(output, &format);
         BYTE zeros[480 * 8]{};
         const auto start = GetTickCount64();
+        PacketTimer timer;
         UINT64 mixerBefore{};
         while (GetTickCount64() - start < 3000) {
             try {
@@ -120,7 +206,7 @@ void testAutomaticRecovery(IMMDevice* output, WAVEFORMATEX& format) {
                 SetEvent(stop.value);
                 return false;
             }
-            Sleep(10);
+            timer.wait();
         }
         throw std::runtime_error("Missing device clock or automatic recovery timed out");
     });
@@ -145,14 +231,21 @@ void testHardware() {
     WAVEFORMATEX format{WAVE_FORMAT_IEEE_FLOAT, 2, 48000, 384000, 8, 32, 0};
     BYTE zeros[480 * 8]{};
     auto send = [&](Playback& stream, int count) {
+        PacketTimer timer;
         for (int i = 0; i < count; ++i) {
             stream.submit(zeros, 480, 0, format);
-            Sleep(10);
+            // Hold a few packets back, then deliver them together, like
+            // loopback after a late wake. Leave other test phases undisturbed.
+            timer.wait(i == 150 || i == 350 ? 35 : 0);
         }
     };
     {
         Playback stream(output.Get(), &format);
-        send(stream, 120);
+        send(stream, 500);
+        std::cout << "Delayed packets: " << stream.emptyQueues << " empty queues, "
+                  << stream.droppedFrames << " dropped frames\n";
+        require(!stream.emptyQueues && !stream.droppedFrames && !stream.packetSignal,
+                "Silent playback failed during delayed packet test");
         std::cout << "Hardware clock available: " << bool(stream.deviceClock)
                   << ", advancing: " << stream.deviceProgress.advanced
                   << ", frame: " << stream.deviceProgress.position << '\n';
@@ -165,6 +258,7 @@ void testHardware() {
         check(stream.position->GetPosition(&after, nullptr), "Read idle position");
         require(after > before, "Clock stopped during keep-active");
         send(stream, 120);
+        require(!stream.emptyQueues && !stream.droppedFrames, "Queue failure after idle");
         std::cout << "Keep-active and resume passed\n";
         check(stream.client->Stop(), "Simulate stopped render client");
         try {

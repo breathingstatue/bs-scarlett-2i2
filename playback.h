@@ -2,7 +2,11 @@
 #include "endpoints.h"
 #include "watchdog.h"
 #include <audioclient.h>
+#include <ks.h>
+#include <ksmedia.h>
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 
 namespace scarlett {
 using Microsoft::WRL::ComPtr;
@@ -11,6 +15,60 @@ inline ComPtr<IAudioClient> activate(IMMDevice* device) {
     check(device->Activate(__uuidof(IAudioClient), CLSCTX_INPROC_SERVER, nullptr, &client), "Activate audio device");
     return client;
 }
+
+// The VB-CABLE endpoint meter can keep decaying long after the samples
+// have reached zero. Check the actual mix, including unflagged silence.
+inline bool packetHasSignal(const BYTE* data, UINT frames, DWORD flags, const WAVEFORMATEX& f) {
+    if (!data || !frames || (flags & AUDCLNT_BUFFERFLAGS_SILENT)) return false;
+    WORD tag = f.wFormatTag;
+    if (tag == WAVE_FORMAT_EXTENSIBLE) {
+        if (f.cbSize < sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)) return false;
+        const auto& subtype = reinterpret_cast<const WAVEFORMATEXTENSIBLE&>(f).SubFormat;
+        if (subtype == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT) tag = WAVE_FORMAT_IEEE_FLOAT;
+        else if (subtype == KSDATAFORMAT_SUBTYPE_PCM) tag = WAVE_FORMAT_PCM;
+        else return false;
+    }
+    const unsigned bytes = f.wBitsPerSample / 8;
+    if (f.nChannels != 2 || f.nBlockAlign != 2 * bytes) return false;
+    const size_t count = size_t(frames) * 2;
+    if (tag == WAVE_FORMAT_IEEE_FLOAT && f.wBitsPerSample == 32) {
+        for (size_t i = 0; i < count; ++i) {
+            float value;
+            std::memcpy(&value, data + i * sizeof(value), sizeof(value));
+            if (std::abs(value) >= 0.001f) return true;
+        }
+    } else if (tag == WAVE_FORMAT_PCM && (bytes == 2 || bytes == 3 || bytes == 4)) {
+        // The high 16 bits suffice for a roughly -60 dBFS threshold.
+        for (size_t i = 0; i < count; ++i) {
+            int16_t value;
+            std::memcpy(&value, data + (i + 1) * bytes - 2, sizeof(value));
+            if (value >= 33 || value <= -33) return true;
+        }
+    }
+    return false;
+}
+
+struct PlaybackTiming {
+    static UINT cushion(UINT capacity, UINT rate) {
+        return std::min(capacity / 2, rate / 20); // 50 ms for Windows playback only
+    }
+
+    ULONGLONG lastAdjustment{};
+    float filtered{}, applied{};
+
+    // Smooth packet scheduling jitter before steering the USB/cable clock
+    // difference. Avoid resetting the resampler for tiny rate changes.
+    bool adjust(ULONGLONG now, UINT queued, UINT target, UINT rate) {
+        if (now - lastAdjustment < 250) return false;
+        lastAdjustment = now;
+        const float error = (static_cast<float>(queued) - target) / rate;
+        const float desired = std::clamp(error * 0.1f, -0.003f, 0.003f);
+        filtered += (desired - filtered) * 0.25f;
+        if (std::abs(filtered - applied) < 0.00002f) return false;
+        applied = filtered;
+        return true;
+    }
+};
 
 // Keep Windows playback in a separate shared session. Never send virtual
 // samples through ASIO, the Scarlett inputs or the system default device.
@@ -24,13 +82,15 @@ struct Playback {
     ClockWatchdog streamProgress, deviceProgress;
     UINT capacity{}, target{}, lastQueued{};
     HRESULT deviceStatus{E_NOINTERFACE};
-    ULONGLONG lastPacket{}, lastAdjustment{};
-    bool started{};
+    ULONGLONG lastPacket{}, droppedFrames{}, emptyQueues{}, discontinuities{};
+    PlaybackTiming timing;
+    bool started{}, packetSignal{};
 
     Playback(IMMDevice* output, WAVEFORMATEX* format) : client(activate(output)) {
         DWORD flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY |
                       AUDCLNT_STREAMFLAGS_RATEADJUST;
-        check(client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 1000000, 0, format, nullptr),
+        // Leave headroom for packets collected while the endpoint opens.
+        check(client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 1600000, 0, format, nullptr),
               "Open shared Focusrite playback");
         check(client->GetBufferSize(&capacity), "Read playback buffer size");
         check(client->GetService(IID_PPV_ARGS(&render)), "Get playback service");
@@ -38,7 +98,7 @@ struct Playback {
         check(client->GetService(IID_PPV_ARGS(&position)), "Get playback position");
         // Optional raw hardware position, separate from the shared mixer.
         if (SUCCEEDED(position.As(&deviceClock))) deviceStatus = E_PENDING;
-        target = std::min<UINT>(capacity / 2, format->nSamplesPerSec * 30 / 1000);
+        target = timing.cushion(capacity, format->nSamplesPerSec);
     }
 
     void submit(BYTE* data, UINT frames, DWORD flags, const WAVEFORMATEX& format) {
@@ -49,7 +109,10 @@ struct Playback {
         const auto now = GetTickCount64();
         DWORD silent = flags & AUDCLNT_BUFFERFLAGS_SILENT;
         const bool fits = queued <= capacity && frames <= capacity - queued;
+        if (started && (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY)) ++discontinuities;
+        if (!fits) droppedFrames += frames;
         if (!silent) {
+            if (started && !queued && now - lastPacket < 250) ++emptyQueues;
             lastPacket = now;
             if (watchdog.blocked(now, fits))
                 throw Failure{"Focusrite playback queue stopped draining", HRESULT_FROM_WIN32(ERROR_TIMEOUT)};
@@ -78,17 +141,13 @@ struct Playback {
             check(render->ReleaseBuffer(target, AUDCLNT_BUFFERFLAGS_SILENT), "Submit silence");
             queued = target;
         }
-        if (now - lastAdjustment >= 250) {
-            // The virtual and USB clocks drift. Keep the queue near 30 ms.
-            float error = (static_cast<float>(queued) - target) / format.nSamplesPerSec;
-            float ratio = 1.f + std::clamp(error * 0.1f, -0.003f, 0.003f);
-            check(clock->SetSampleRate(format.nSamplesPerSec * ratio), "Match playback clock");
-            lastAdjustment = now;
-        }
+        if (timing.adjust(now, queued, target, format.nSamplesPerSec))
+            check(clock->SetSampleRate(format.nSamplesPerSec * (1.f + timing.applied)), "Match playback clock");
         BYTE* dest{};
         check(render->GetBuffer(frames, &dest), "Acquire playback packet");
         if (!silent) memcpy(dest, data, size_t(frames) * format.nBlockAlign);
         check(render->ReleaseBuffer(frames, silent), "Submit Windows audio");
+        if (!packetSignal) packetSignal = packetHasSignal(data, frames, flags, format);
         if (!started) {
             check(client->Start(), "Start Focusrite playback");
             started = true;

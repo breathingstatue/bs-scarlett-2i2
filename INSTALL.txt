@@ -1,4 +1,4 @@
-BS Scarlett 2i2 0.5.2
+BS Scarlett 2i2 0.5.3
 By Breathing Statue
 
 An independent project for the Focusrite Scarlett 2i2 (3rd Gen).

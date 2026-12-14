@@ -1,9 +1,9 @@
 [Setup]
 AppId=Scarlett2i2Personal
 AppName=BS Scarlett 2i2
-AppVersion=0.5.2
+AppVersion=0.5.3
 AppPublisher=Breathing Statue
-VersionInfoVersion=0.5.2.0
+VersionInfoVersion=0.5.3.0
 VersionInfoCompany=Breathing Statue
 AppCopyright=Copyright (C) 2026 Breathing Statue
 MinVersion=10.0.22000
@@ -21,7 +21,7 @@ CloseApplications=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#BuildDir}
-OutputBaseFilename=BS-Scarlett-2i2-0.5.2-Setup
+OutputBaseFilename=BS-Scarlett-2i2-0.5.3-Setup
 SetupIconFile=wrench-windows.ico
 UninstallDisplayIcon={app}\ScarlettSettings.exe
 
