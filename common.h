@@ -22,9 +22,18 @@ inline std::filesystem::path localFolder() {
 struct StreamSettings {
     long frames = 512;
     bool shareOutput = false;
+    bool recordingReserve = false;
 };
+// Multiple of every supported block size. The host still receives its
+// selected block size, including while it catches up after a late callback.
+inline constexpr unsigned reserveFrames = 8192;
+inline constexpr long outputEstimate(const StreamSettings& s) {
+    return s.recordingReserve ? static_cast<long>(reserveFrames) : 3 * s.frames;
+}
 inline std::wstring settingText(StreamSettings setting) {
-    return (setting.shareOutput ? L"shared-output " : L"exclusive ") + std::to_wstring(setting.frames);
+    auto text = (setting.shareOutput ? L"shared-output " : L"exclusive ") + std::to_wstring(setting.frames);
+    if (setting.recordingReserve) text += L" reserve";
+    return text;
 }
 inline StreamSettings readSettings() {
     auto file = localFolder() / L"settings.ini";
@@ -32,8 +41,10 @@ inline StreamSettings readSettings() {
     GetPrivateProfileStringW(L"Audio", L"Stream", L"", stream, ARRAYSIZE(stream), file.c_str());
     for (bool shareOutput : {false, true}) {
         for (long frames : bufferSizes) {
-            StreamSettings setting{frames, shareOutput};
-            if (settingText(setting) == stream) return setting;
+            for (bool reserve : {false, true}) {
+                StreamSettings setting{frames, shareOutput, reserve};
+                if (settingText(setting) == stream) return setting;
+            }
         }
     }
     // Preserve the buffer on upgrades from the exclusive-only driver.

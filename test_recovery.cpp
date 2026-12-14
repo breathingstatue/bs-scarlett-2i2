@@ -12,23 +12,37 @@ void require(bool ok, const char* message) {
 }
 
 void testPlaybackTiming() {
+    require(CpuSample{170, 300}.busySince({20, 100}) == 25, "CPU interval calculation");
+    require(CpuSample{170, 300}.busySince({}) == -1, "Initial CPU sample");
+    require(CpuSample{170, 300}.busySince({170, 300}) == -1, "No CPU time elapsed");
+    PacketGaps gaps;
+    const auto start = PacketGaps::Clock::time_point{} + std::chrono::seconds(1);
+    gaps.observe(start);
+    gaps.observe(start + std::chrono::milliseconds(23));
+    gaps.observe(start + std::chrono::milliseconds(30));
+    require(gaps.takeMilliseconds() == 23 && gaps.takeMilliseconds() == 0, "Maximum gap reset");
+    gaps.observe(start + std::chrono::milliseconds(40));
+    require(gaps.takeMilliseconds() == 10, "Gap across report intervals");
     require(PlaybackTiming::cushion(1000, 48000) == 500, "Small buffer limit");
     for (UINT rate : {44100u, 48000u}) {
-        const UINT capacity = rate * 160 / 1000;
+        static_assert(PlaybackTiming::bufferDuration == 1000000, "100 ms render buffer");
+        const UINT capacity = rate / 10;
         const UINT target = PlaybackTiming::cushion(capacity, rate);
         const UINT frames = rate / 100;
-        require(target == 5 * frames, "Windows playback cushion");
+        require(target == (rate == 44100 ? 970u : 1056u), "22 ms Windows playback cushion");
         // Simulate five minutes with opposing clock offsets and occasional
-        // 40 ms scheduler delays followed by a burst of queued packets.
+        // 20 ms scheduler delays followed by a burst of queued packets.
         for (double drift : {-0.0004, 0.0004}) {
             PlaybackTiming timing;
             double queue = target;
+            double minimum = target;
             unsigned pending = 0;
             for (UINT ms = 0; ms < 300000; ms += 10) {
                 if (ms) queue -= frames * (1.0 + drift + timing.applied);
+                minimum = std::min(minimum, queue);
                 require(queue > 0, "Playback ran dry during scheduler delay");
                 ++pending;
-                if (ms % 30000 >= 15000 && ms % 30000 < 15040) continue;
+                if (ms % 30000 >= 15000 && ms % 30000 < 15020) continue;
                 for (; pending; --pending) {
                     timing.adjust(ms, static_cast<UINT>(queue), target, rate);
                     require(std::abs(timing.applied) <= 0.003f, "Clock adjustment exceeded bounds");
@@ -37,6 +51,7 @@ void testPlaybackTiming() {
                 }
             }
             require(std::abs(queue - frames - target) < frames, "Queue drifted away from target");
+            std::cout << rate << " Hz drift " << drift << " minimum queue " << minimum << " frames\n";
         }
     }
 }
@@ -121,6 +136,11 @@ void testWatchdogs() {
     for (uint64_t t = 8200; t <= 12000; t += 200)
         require(signal.lost(t, 0.2f, 0, true) == (t == 10000), "Output signal loss should trigger once");
     PlaybackHistory history;
+    history.push(100, 100, nullptr, 0, 0, {10, 20, 30, 2, 8});
+    history.push(200, 200, nullptr, 0, 0);
+    require(history.readings[0].loop.batch == 8 && history.readings[0].loop.timeouts == 2 &&
+            !history.readings[1].loop.batch, "Loopback interval measurements");
+    history.count = 0;
     for (uint64_t t = 200; t <= 62000; t += 200)
         history.push(t, t - 10, nullptr, 0.2f, -1);
     require(history.readings[history.count % history.readings.size()].time == 2200 && history.last == 62000,
@@ -236,12 +256,15 @@ void testHardware() {
             stream.submit(zeros, 480, 0, format);
             // Hold a few packets back, then deliver them together, like
             // loopback after a late wake. Leave other test phases undisturbed.
-            timer.wait(i == 150 || i == 350 ? 35 : 0);
+            timer.wait(i == 150 || i == 350 ? 15 : 0);
         }
     };
     {
         Playback stream(output.Get(), &format);
+        require(stream.target == 1056, "Expected 22 ms on the 48 kHz shared stream");
         send(stream, 500);
+        std::cout << "Target " << stream.target << " frames, longest packet gap "
+                  << stream.gaps.takeMilliseconds() << " ms\n";
         std::cout << "Delayed packets: " << stream.emptyQueues << " empty queues, "
                   << stream.droppedFrames << " dropped frames\n";
         require(!stream.emptyQueues && !stream.droppedFrames && !stream.packetSignal,

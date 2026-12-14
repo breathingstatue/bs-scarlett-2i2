@@ -10,7 +10,7 @@ $BuildRoot = [IO.Path]::GetFullPath($BuildRoot)
 $PackageCache = [IO.Path]::GetFullPath($PackageCache)
 $build = Join-Path $BuildRoot 'build'
 $out = Join-Path $BuildRoot 'release'
-$name = 'BS-Scarlett-2i2-0.5.3'
+$name = 'BS-Scarlett-2i2-0.5.7'
 & "$PSScriptRoot\build.ps1" -InnoCompiler $InnoCompiler -BuildRoot $BuildRoot -PackageCache $PackageCache
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 $cable = Join-Path $PackageCache 'VBCABLE_Driver_Pack46.zip'
@@ -33,7 +33,7 @@ try {
 # Deliberately allowlist release files. Never pick up .git, local settings, logs or binary dependencies.
 $files = Get-ChildItem -LiteralPath $PSScriptRoot -File -Force | Where-Object {
     $_.Extension -in '.cpp','.h','.def','.rc','.iss','.ps1','.md' -or
-    $_.Name -in '.gitignore','.gitattributes','LICENSE','INSTALL.txt','CMakeLists.txt','wrench-windows.ico'
+    $_.Name -in '.gitignore','.gitattributes','LICENSE','INSTALL.txt','CMakeLists.txt','wrench-windows.ico','BS-symbol.png'
 }
 $docs = Get-ChildItem -LiteralPath "$PSScriptRoot\docs" -Filter '*.md' -File
 $headers = Join-Path $PSScriptRoot 'third_party\asio'

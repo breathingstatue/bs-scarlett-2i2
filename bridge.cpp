@@ -60,8 +60,13 @@ bool forward(IMMDeviceEnumerator* devices, HANDLE stop, HANDLE reconnect, HANDLE
     HANDLE events[]{stop, reconnect, snapshot, ready.value};
     std::future<void> report;
     std::unique_ptr<Playback> playback;
+    LoopTimings timings;
     while (!exclusiveRequested()) {
+        const auto waiting = ticks();
         DWORD result = WaitForMultipleObjects(4, events, FALSE, keepActive && playback ? 15 : 50);
+        if (result == WAIT_FAILED) throw Failure{"Wait for virtual playback", HRESULT_FROM_WIN32(GetLastError())};
+        LoopTimings::elapsed(timings.wait, waiting);
+        if (result == WAIT_TIMEOUT) ++timings.timeouts;
         if (result == WAIT_OBJECT_0 || exclusiveRequested()) break;
         if (result == WAIT_OBJECT_0 + 1) {
             loop->Stop();
@@ -75,24 +80,31 @@ bool forward(IMMDeviceEnumerator* devices, HANDLE stop, HANDLE reconnect, HANDLE
                     });
             } catch (...) {}
         }
-        if (result == WAIT_FAILED) throw Failure{"Wait for virtual playback", HRESULT_FROM_WIN32(GetLastError())};
+        UINT batch{};
         for (;;) {
             BYTE* data{};
             UINT frames{};
             DWORD flags{};
+            const auto reading = ticks();
             auto hr = packets->GetBuffer(&data, &frames, &flags, nullptr, nullptr);
+            LoopTimings::elapsed(timings.read, reading);
             if (hr == AUDCLNT_S_BUFFER_EMPTY) break;
             check(hr, "Read virtual playback");
             try {
                 watchdog.received(GetTickCount64());
                 if (!playback && !(flags & AUDCLNT_BUFFERFLAGS_SILENT))
                     playback = std::make_unique<Playback>(destination.Get(), format.get());
-                if (playback) playback->submit(data, frames, flags, *format);
+                if (playback) {
+                    const auto submitting = ticks();
+                    playback->submit(data, frames, flags, *format);
+                    LoopTimings::elapsed(timings.submit, submitting);
+                }
             } catch (...) {
                 packets->ReleaseBuffer(frames);
                 throw;
             }
             check(packets->ReleaseBuffer(frames), "Release virtual playback");
+            timings.batch = std::max(timings.batch, ++batch);
             if (!frames || exclusiveRequested()) break;
         }
         const auto now = GetTickCount64();
@@ -110,7 +122,8 @@ bool forward(IMMDeviceEnumerator* devices, HANDLE stop, HANDLE reconnect, HANDLE
             float input = -1, output = -1;
             if (meter && FAILED(meter->GetPeakValue(&input))) input = -1;
             if (playback && outputMeter && FAILED(outputMeter->GetPeakValue(&output))) output = -1;
-            history.push(now, watchdog.lastPacket, playback.get(), input, output);
+            history.push(now, watchdog.lastPacket, playback.get(), input, output, timings);
+            timings = {};
             const bool active = playback && playback->packetSignal && now - playback->lastPacket < 100;
             if (playback) playback->packetSignal = false;
             if (playback && signal.lost(now, input, output, active) &&

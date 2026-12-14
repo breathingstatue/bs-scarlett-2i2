@@ -5,6 +5,7 @@
 #include <ks.h>
 #include <ksmedia.h>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 
@@ -49,8 +50,10 @@ inline bool packetHasSignal(const BYTE* data, UINT frames, DWORD flags, const WA
 }
 
 struct PlaybackTiming {
+    static constexpr REFERENCE_TIME bufferDuration = 1000000; // 100 ms in 100 ns units
     static UINT cushion(UINT capacity, UINT rate) {
-        return std::min(capacity / 2, rate / 20); // 50 ms for Windows playback only
+        // Round the 22 ms Windows target to the nearest whole frame.
+        return std::min(capacity / 2, (rate * 22 + 500) / 1000);
     }
 
     ULONGLONG lastAdjustment{};
@@ -62,11 +65,31 @@ struct PlaybackTiming {
         if (now - lastAdjustment < 250) return false;
         lastAdjustment = now;
         const float error = (static_cast<float>(queued) - target) / rate;
-        const float desired = std::clamp(error * 0.1f, -0.003f, 0.003f);
+        // With only 2 ms to spare over a 20 ms late wake, correct a
+        // shrinking queue sooner. Keep the existing trim limit and smoothing.
+        const float gain = error < 0 ? 0.3f : 0.1f;
+        const float desired = std::clamp(error * gain, -0.003f, 0.003f);
         filtered += (desired - filtered) * 0.25f;
         if (std::abs(filtered - applied) < 0.00002f) return false;
         applied = filtered;
         return true;
+    }
+};
+
+struct PacketGaps {
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point last{};
+    Clock::duration longest{};
+
+    void observe(Clock::time_point now) {
+        if (last != Clock::time_point{}) longest = std::max(longest, now - last);
+        last = now;
+    }
+
+    double takeMilliseconds() {
+        const auto ms = std::chrono::duration<double, std::milli>(longest).count();
+        longest = {};
+        return ms;
     }
 };
 
@@ -84,13 +107,14 @@ struct Playback {
     HRESULT deviceStatus{E_NOINTERFACE};
     ULONGLONG lastPacket{}, droppedFrames{}, emptyQueues{}, discontinuities{};
     PlaybackTiming timing;
+    PacketGaps gaps;
     bool started{}, packetSignal{};
 
     Playback(IMMDevice* output, WAVEFORMATEX* format) : client(activate(output)) {
         DWORD flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY |
                       AUDCLNT_STREAMFLAGS_RATEADJUST;
         // Leave headroom for packets collected while the endpoint opens.
-        check(client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 1600000, 0, format, nullptr),
+        check(client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, PlaybackTiming::bufferDuration, 0, format, nullptr),
               "Open shared Focusrite playback");
         check(client->GetBufferSize(&capacity), "Read playback buffer size");
         check(client->GetService(IID_PPV_ARGS(&render)), "Get playback service");
@@ -103,6 +127,7 @@ struct Playback {
 
     void submit(BYTE* data, UINT frames, DWORD flags, const WAVEFORMATEX& format) {
         if (!frames) return;
+        gaps.observe(PacketGaps::Clock::now());
         UINT queued{};
         check(client->GetCurrentPadding(&queued), "Read playback queue");
         lastQueued = queued;

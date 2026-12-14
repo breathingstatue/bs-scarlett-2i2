@@ -1,11 +1,12 @@
 #include <windows.h>
 #include "resource.h"
 
+IDR_SYMBOL RCDATA "BS-symbol.png"
 IDI_SCARLETT ICON "wrench-windows.ico"
 
 1 VERSIONINFO
-FILEVERSION 0,5,3,0
-PRODUCTVERSION 0,5,3,0
+FILEVERSION 0,5,7,0
+PRODUCTVERSION 0,5,7,0
 FILEOS VOS_NT_WINDOWS32
 #ifdef ScarlettPersonal_EXPORTS
 FILETYPE VFT_DLL
@@ -18,9 +19,9 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "CompanyName", "Breathing Statue"
-            VALUE "FileVersion", "0.5.3.0"
+            VALUE "FileVersion", "0.5.7.0"
             VALUE "ProductName", "BS Scarlett 2i2"
-            VALUE "ProductVersion", "0.5.3"
+            VALUE "ProductVersion", "0.5.7"
         END
     END
     BLOCK "VarFileInfo"
@@ -29,34 +30,45 @@ BEGIN
     END
 END
 
-IDD_SETTINGS DIALOGEX 0, 0, 238, 139
+IDD_SETTINGS DIALOGEX 0, 0, 372, 282
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "BS Scarlett 2i2"
+CAPTION "BS Scarlett 2i2 Settings"
 FONT 9, "Segoe UI"
 BEGIN
-    LTEXT "ASIO buffer (samples)", -1, 10, 12, 88, 12
-    COMBOBOX IDC_BUFFER, 105, 10, 54, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    CONTROL "Play simultaneous audio with Windows", IDC_SHARE_OUTPUT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 10, 34, 218, 13
-    LTEXT "", IDC_MODE, 20, 51, 208, 26
-    LTEXT "Applying changes in Live briefly interrupts audio.", -1, 10, 83, 218, 22
-    PUSHBUTTON "Windows output...", IDC_WINDOWS, 10, 114, 85, 15
-    DEFPUSHBUTTON "OK", IDOK, 123, 114, 50, 15
-    PUSHBUTTON "Cancel", IDCANCEL, 178, 114, 50, 15
+    LTEXT "Hardware Setup", IDC_HEADING, 14, 6, 344, 40
+    AUTORADIOBUTTON "&Record Optimum", IDC_PRESET_RECORD, 14, 56, 111, 44, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "&Software Synth Optimum", IDC_PRESET_SYNTH, 130, 56, 111, 44
+    AUTORADIOBUTTON "&Mix && Mastering Optimum", IDC_PRESET_MIX, 246, 56, 112, 44
+    LTEXT "ASIO buffer", IDC_BUFFER_LABEL, 14, 114, 100, 11, WS_GROUP
+    LTEXT "Samples per block", -1, 14, 125, 100, 11
+    AUTORADIOBUTTON "128", IDC_BUFFER_128, 130, 114, 54, 21, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "256", IDC_BUFFER_256, 188, 114, 54, 21
+    AUTORADIOBUTTON "512", IDC_BUFFER_512, 246, 114, 54, 21
+    AUTORADIOBUTTON "1024", IDC_BUFFER_1024, 304, 114, 54, 21
+    CONTROL "E&xtra buffering (186 ms output queue)", IDC_RECORDING_RESERVE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP | WS_GROUP, 14, 147, 344, 16
+    LTEXT "", IDC_BUFFER_HINT, 14, 164, 311, 21
+    CONTROL "Play &Windows sounds alongside the DAW", IDC_SHARE_OUTPUT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 14, 187, 344, 16
+    LTEXT "", IDC_MODE, 14, 204, 311, 21
+    LTEXT "Apply changes between takes. Playback briefly stops.", -1, 14, 229, 344, 12
+    LTEXT "", IDC_DIVIDER, 14, 245, 344, 1
+    PUSHBUTTON "Windows &Output...", IDC_WINDOWS, 14, 253, 92, 20
+    PUSHBUTTON "Cancel", IDCANCEL, 244, 253, 54, 20
+    DEFPUSHBUTTON "OK", IDOK, 304, 253, 54, 20
 END
 
-IDD_OUTPUT DIALOGEX 0, 0, 266, 189
+IDD_OUTPUT DIALOGEX 0, 0, 332, 200
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "BS Scarlett 2i2 - Windows output"
+CAPTION "BS Scarlett 2i2 Windows Output"
 FONT 9, "Segoe UI"
 BEGIN
-    GROUPBOX "Windows playback", -1, 9, 6, 248, 76
-    LTEXT "", IDC_STATUS, 18, 19, 229, 58
-    CONTROL "Keep Scarlett USB active during silence", IDC_KEEP_ACTIVE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 10, 89, 246, 13
-    LTEXT "Sends silence to help prevent USB power saving. Uses more power and may delay sleep. Changing this briefly restarts playback.", -1, 20, 105, 236, 28
-    LTEXT "Save recent meter and clock readings without restarting audio.", -1, 10, 135, 174, 25
-    PUSHBUTTON "Save report", IDC_SNAPSHOT, 191, 137, 66, 15
-    PUSHBUTTON "Windows Sound", IDC_SOUND, 10, 164, 72, 15
-    PUSHBUTTON "Reconnect", IDC_RECONNECT, 87, 164, 52, 15
-    PUSHBUTTON "Enable output", IDC_TOGGLE, 144, 164, 66, 15
-    DEFPUSHBUTTON "Close", IDCANCEL, 215, 164, 42, 15
+    LTEXT "Windows Output", IDC_HEADING, 14, 6, 304, 40
+    LTEXT "Windows audio helper", IDC_HELPER_LABEL, 14, 57, 210, 12
+    LTEXT "", IDC_HELPER_HINT, 14, 71, 210, 27
+    PUSHBUTTON "Enable helper", IDC_TOGGLE, 235, 60, 83, 21
+    CONTROL "Keep Scarlett &USB active during silence", IDC_KEEP_ACTIVE, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 14, 102, 304, 16
+    LTEXT "Sends silence to help prevent USB power saving. Uses more power and may delay sleep. Changing this briefly restarts playback.", -1, 14, 120, 278, 22
+    LTEXT "To hear Windows sounds alongside the DAW, enable sharing in Hardware Setup.", -1, 14, 146, 304, 16
+    LTEXT "", IDC_DIVIDER, 14, 163, 304, 1
+    PUSHBUTTON "Windows &Sound", IDC_SOUND, 14, 171, 90, 20
+    DEFPUSHBUTTON "Close", IDCANCEL, 264, 171, 54, 20
 END

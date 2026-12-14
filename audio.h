@@ -11,6 +11,7 @@ struct Audio {
     std::array<Channel, 2> input{}, output{};
     long frames = 512;
     bool shareOutput{};
+    bool recordingReserve{};
     ASIOCallbacks callbacks{};
     bool timeInfo{};
     std::atomic<uint64_t> position{}, stamp{}, sequence{};

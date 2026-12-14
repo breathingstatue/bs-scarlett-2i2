@@ -31,8 +31,11 @@ struct Endpoint {
     bool wide{};
     UINT capacity{};
     UINT periodFrames{};
-    void open(IMMDeviceEnumerator* devices, EDataFlow flow, UINT frames, bool shared) {
+    void open(IMMDeviceEnumerator* devices, EDataFlow flow, UINT frames, bool shared, bool reserve) {
         auto device = findEndpoint(devices, flow, &parent);
+        // Capture capacity is storage, not a wait for more input. Keep the
+        // device period and initial capture fill independent of this limit.
+        const auto storage = reserve ? duration(2 * reserveFrames) : REFERENCE_TIME{};
         WAVEFORMATEXTENSIBLE format{};
         format.Format = {WAVE_FORMAT_EXTENSIBLE, 2, sampleRate, sampleRate * sizeof(Frame), sizeof(Frame), 24, 22};
         format.Samples.wValidBitsPerSample = 24;
@@ -52,7 +55,7 @@ struct Endpoint {
             REFERENCE_TIME enginePeriod{};
             check(client->GetDevicePeriod(&enginePeriod, nullptr), "Read shared engine period");
             periodFrames = static_cast<UINT>((enginePeriod * sampleRate + 9999999) / 10000000);
-            check(client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 4 * std::max(enginePeriod, duration(frames)), 0, &format.Format, nullptr),
+            check(client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, std::max(storage, 4 * std::max(enginePeriod, duration(frames))), 0, &format.Format, nullptr),
                   "Open shared Scarlett output");
             check(client->GetBufferSize(&capacity), "Read shared endpoint capacity");
             return;
@@ -79,7 +82,7 @@ struct Endpoint {
         auto initialize = [&](REFERENCE_TIME length) {
             return client->Initialize(AUDCLNT_SHAREMODE_EXCLUSIVE, 0, length, period, &format.Format, nullptr);
         };
-        HRESULT hr = initialize(std::max(duration(4 * frames), 4 * period));
+        HRESULT hr = initialize(std::max({storage, duration(4 * frames), 4 * period}));
         if (hr == AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED) {
             UINT aligned{};
             check(client->GetBufferSize(&aligned), "Read aligned capacity");
@@ -93,6 +96,8 @@ struct Endpoint {
 
 struct Stats {
     uint64_t callbacks{}, emptyQueue{}, slowCallbacks{}, captureGaps{}, missingInput{}, droppedInput{};
+    uint64_t positionJumps{}, invalidPositions{}, capturedFrames{}, maxQueuedInput{}, maxDrainIntervalUs{};
+    UINT renderTarget{};
     uint64_t worstCallbackUs{};
     bool mmcss{};
     UINT renderCapacity{}, captureCapacity{};
@@ -109,13 +114,23 @@ struct Stats {
                 << "\nRender / capture client bits = " << (renderCapacity ? (wideOut ? 32 : 24) : 0)
                 << " / " << (captureCapacity ? (wideIn ? 32 : 24) : 0)
                 << "\nRender capacity (frames) = " << renderCapacity << "\nCapture capacity (frames) = " << captureCapacity
+                << "\nRender target (frames) = " << renderTarget
                 << "\nPro Audio MMCSS = " << mmcss << "\nHost callbacks = " << callbacks
                 << "\nRender queue observed empty (after startup) = " << emptyQueue
                 << "\nHost callbacks longer than one block = " << slowCallbacks
                 << "\nLongest host callback (us) = " << worstCallbackUs
                 << "\nCapture discontinuity flags after first packet = " << captureGaps
                 << "\nInput frames padded since capture priming = " << missingInput
-                << "\nInput frames dropped = " << droppedInput << "\nStream error = " << (error[0] ? error : "none") << '\n';
+                << "\nInput frames dropped = " << droppedInput
+                << "\nCapture frames received = " << capturedFrames
+                << "\nCapture position jumps = " << positionJumps
+                << "\nInvalid capture timestamps = " << invalidPositions
+                << "\nPeak queued input (frames) = " << maxQueuedInput
+                << "\nLongest interval between capture reads (us) = " << maxDrainIntervalUs
+                << "\nCapture checks = " << (!captureCapacity ? "NO INPUT" :
+                    (error[0] || !callbacks || !capturedFrames || captureGaps || missingInput ||
+                     droppedInput || positionJumps ? "FAIL" : invalidPositions ? "INCOMPLETE" : "PASS"))
+                << "\nStream error = " << (error[0] ? error : "none") << '\n';
         } catch (...) {}
     }
 };
@@ -124,16 +139,32 @@ struct CaptureQueue {
     std::vector<Frame> data;
     size_t read{}, count{};
     bool first = true;
+    uint64_t expectedPosition{}, lastDrain{};
+    bool positionKnown{};
+    const uint64_t hz = frequency();
     explicit CaptureQueue(size_t capacity) : data(capacity) {}
     void drain(IAudioCaptureClient* capture, Stats& stats) {
+        const auto now = ticks();
+        if (lastDrain) stats.maxDrainIntervalUs = std::max(stats.maxDrainIntervalUs, nanoseconds(now - lastDrain, hz) / 1000);
+        lastDrain = now;
         for (;;) {
             BYTE* bytes{};
             UINT n{};
             DWORD flags{};
-            HRESULT hr = capture->GetBuffer(&bytes, &n, &flags, nullptr, nullptr);
+            UINT64 position{};
+            HRESULT hr = capture->GetBuffer(&bytes, &n, &flags, &position, nullptr);
             if (hr == AUDCLNT_S_BUFFER_EMPTY) return;
             check(hr, "Read capture packet");
             if (!first && (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY)) ++stats.captureGaps;
+            if (flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) {
+                ++stats.invalidPositions;
+                positionKnown = false;
+            } else {
+                if (positionKnown && position != expectedPosition) ++stats.positionJumps;
+                expectedPosition = position + n;
+                positionKnown = true;
+            }
+            stats.capturedFrames += n;
             first = false;
             const UINT stride = stats.wideIn ? 8 : sizeof(Frame);
             for (UINT i = 0; i < n; ++i) {
@@ -146,6 +177,7 @@ struct CaptureQueue {
                     ? Frame{} : readStereo(bytes + stride * i, stats.wideIn);
             }
             check(capture->ReleaseBuffer(n), "Release capture packet");
+            stats.maxQueuedInput = std::max<uint64_t>(stats.maxQueuedInput, count);
             if (!n) return;
         }
     }
@@ -210,13 +242,13 @@ void Audio::run() noexcept {
         if (!shareOutput && (!request.value || !playback.acquire(2500)))
             throw Failure{"Wait for Windows playback to release the Scarlett", AUDCLNT_E_DEVICE_IN_USE};
         Endpoint out, in;
-        out.open(devices.Get(), eRender, frames, shareOutput);
+        out.open(devices.Get(), eRender, frames, shareOutput, recordingReserve);
         bool recording = input[0].active || input[1].active;
         ComPtr<IAudioRenderClient> render;
         ComPtr<IAudioCaptureClient> capture;
         check(out.client->GetService(IID_PPV_ARGS(&render)), "Get render service");
         if (recording) {
-            in.open(devices.Get(), eCapture, frames, false);
+            in.open(devices.Get(), eCapture, frames, false, recordingReserve);
             if (_wcsicmp(out.parent.c_str(), in.parent.c_str()))
                 throw Failure{"Scarlett inputs and outputs belong to different devices", E_UNEXPECTED};
             check(in.client->GetService(IID_PPV_ARGS(&capture)), "Get capture service");
@@ -226,7 +258,10 @@ void Audio::run() noexcept {
         stats.wideIn = in.wide;
         stats.captureCapacity = in.capacity;
         const UINT block = static_cast<UINT>(frames);
-        const UINT target = std::min(out.capacity, 3 * std::max(block, out.periodFrames));
+        if (recordingReserve && (out.capacity < reserveFrames || (recording && in.capacity < reserveFrames)))
+            throw Failure{"Scarlett cannot provide the requested recording buffer", AUDCLNT_E_BUFFER_SIZE_ERROR};
+        const UINT target = recordingReserve ? reserveFrames : std::min(out.capacity, 3 * std::max(block, out.periodFrames));
+        stats.renderTarget = target;
         if (target < 2 * block) throw Failure{"Output endpoint cannot queue two ASIO blocks", AUDCLNT_E_BUFFER_SIZE_ERROR};
         outputLatency = target;
         const UINT primeInput = shareOutput ? 2 * std::max(block, out.periodFrames) : block;
@@ -273,6 +308,7 @@ void Audio::run() noexcept {
             if (!padding && filledOnce) ++stats.emptyQueue;
             if (ticks() - lastBlock > 2 * hz) throw Failure{"Scarlett playback clock stalled", E_FAIL};
             while (padding <= target - block) {
+                if (WaitForSingleObject(stopEvent.value, 0) == WAIT_OBJECT_0) break;
                 // Submit the previous half before entering Live, leaving queued audio while it processes.
                 BYTE* bytes{};
                 check(render->GetBuffer(block, &bytes), "Acquire render buffer");
@@ -296,6 +332,9 @@ void Audio::run() noexcept {
                 ++stats.callbacks;
                 pos += block;
                 half ^= 1;
+                // During catch-up more than one callback can run per wake.
+                // Collect new input before another potentially long callback.
+                if (recording && padding <= target - block) fifo.drain(capture.Get(), stats);
             }
         }
         out.client->Stop();

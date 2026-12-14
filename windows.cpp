@@ -3,6 +3,7 @@
 #include "early_start.h"
 #include "restart.h"
 #include "resource.h"
+#include "theme.h"
 #include <functiondiscoverykeys_devpkey.h>
 #include <shellapi.h>
 #include <mmreg.h>
@@ -156,49 +157,38 @@ void enable(HWND window, IMMDeviceEnumerator* devices, bool firstRun = false) {
     CloseHandle(process.hProcess);
 }
 
-void refresh(HWND window) {
-    const bool active = enabled();
-    SetDlgItemTextW(window, IDC_TOGGLE, active ? L"Disable output" : L"Enable output");
-    EnableWindow(GetDlgItem(window, IDC_RECONNECT), active && !exclusiveRequested());
-    EnableWindow(GetDlgItem(window, IDC_SNAPSHOT), bridgeConnected());
-    const wchar_t* status = L"To add a separate output, install VB-CABLE and restart Windows. Enable output assigns its stereo CABLE Input to BS Scarlett 2i2. Focusrite stays available separately.";
-    if (active) {
-        if (!bridgeRunning()) status = L"The playback helper is stopped. Choose Reconnect to restart it.";
-        else if (exclusiveRequested()) status = L"Paused while ASIO has exclusive access. Windows playback will resume when ASIO releases the Scarlett.";
-        else if (bridgeConnected()) status = L"Ready. If playback goes silent, choose Reconnect to reopen Windows audio on the Scarlett. Your default output stays unchanged.";
-        else status = L"Waiting for the stereo VB-CABLE and Focusrite outputs. Check that the Scarlett is connected and both devices are enabled.";
-    }
-    SetDlgItemTextW(window, IDC_STATUS, status);
+// Compare endpoint IDs, since the user can rename any of these devices.
+// Only --status queries defaults, never the audio loop.
+bool sharedDefaults(IMMDeviceEnumerator* devices, std::wostream* report = nullptr) {
+    try {
+        ComPtr<IMMDevice> console, media;
+        if (FAILED(devices->GetDefaultAudioEndpoint(eRender, eConsole, &console)) ||
+            FAILED(devices->GetDefaultAudioEndpoint(eRender, eMultimedia, &media))) return false;
+        if (report) *report << L"System sounds default: " << endpointName(console.Get())
+                            << L"\nMedia default: " << endpointName(media.Get()) << L"\n";
+        const auto cable = deviceId(findVirtualOutput(devices).Get());
+        return !cable.empty() && deviceId(console.Get()) == cable && deviceId(media.Get()) == cable;
+    } catch (Failure) { return false; }
 }
 
 INT_PTR CALLBACK outputDialog(HWND window, UINT msg, WPARAM command, LPARAM data) {
     if (msg == WM_INITDIALOG) {
-        setScarlettIcons(window, GetModuleHandleW(nullptr));
+        stylePanel(window, GetModuleHandleW(nullptr));
         SetWindowLongPtrW(window, DWLP_USER, data);
-        CheckDlgButton(window, IDC_KEEP_ACTIVE, keepOutputActive() ? BST_CHECKED : BST_UNCHECKED);
-        refresh(window);
-        SetTimer(window, 1, 1000, nullptr);
+        showHelperSettings(window, enabled(), keepOutputActive());
         return TRUE;
     }
-    if (msg == WM_TIMER) { refresh(window); return TRUE; }
+    if (msg == WM_ACTIVATE && LOWORD(command) != WA_INACTIVE)
+        showHelperSettings(window, enabled(), keepOutputActive());
     if (msg != WM_COMMAND) return FALSE;
     if (LOWORD(command) == IDCANCEL) EndDialog(window, 0);
     else if (LOWORD(command) == IDC_SOUND)
         ShellExecuteW(window, L"open", L"ms-settings:sound", nullptr, nullptr, SW_SHOWNORMAL);
-    else if (LOWORD(command) == IDC_TOGGLE || LOWORD(command) == IDC_RECONNECT ||
-             LOWORD(command) == IDC_KEEP_ACTIVE || LOWORD(command) == IDC_SNAPSHOT) {
+    else if (LOWORD(command) == IDC_TOGGLE || LOWORD(command) == IDC_KEEP_ACTIVE) {
         auto devices = reinterpret_cast<IMMDeviceEnumerator*>(GetWindowLongPtrW(window, DWLP_USER));
         try {
-            if (LOWORD(command) == IDC_SNAPSHOT) {
-                snapshotBridge();
-                auto path = localFolder() / L"bridge-snapshot.txt";
-                MessageBoxW(window, (L"Requested a playback report at\n" + path.wstring()).c_str(),
-                            virtualName, MB_OK | MB_ICONINFORMATION);
-            } else if (LOWORD(command) == IDC_KEEP_ACTIVE) {
+            if (LOWORD(command) == IDC_KEEP_ACTIVE) {
                 setKeepOutputActive(IsDlgButtonChecked(window, IDC_KEEP_ACTIVE) == BST_CHECKED);
-            } else if (LOWORD(command) == IDC_RECONNECT) {
-                if (bridgeRunning()) reconnectBridge();
-                else if (enabled()) enable(nullptr, devices);
             } else if (enabled()) disable(devices);
             else enable(window, devices);
         } catch (Failure e) {
@@ -206,8 +196,8 @@ INT_PTR CALLBACK outputDialog(HWND window, UINT msg, WPARAM command, LPARAM data
         } catch (const std::exception& e) {
             MessageBoxA(window, e.what(), driverName, MB_OK | MB_ICONERROR);
         }
-        CheckDlgButton(window, IDC_KEEP_ACTIVE, keepOutputActive() ? BST_CHECKED : BST_UNCHECKED);
-        refresh(window);
+
+        showHelperSettings(window, enabled(), keepOutputActive());
     } else return FALSE;
     return TRUE;
 }
@@ -329,9 +319,12 @@ int dispatch(std::wstring option) {
         auto source = findVirtualOutput(devices.Get(), true);
         auto target = findEndpoint(devices.Get(), eRender);
         std::wcout << endpointName(source.Get()) << L" -> " << endpointName(target.Get()) << L"\n";
+        const bool same = sharedDefaults(devices.Get(), &std::wcout);
+        std::wcout << L"Both defaults use BS Scarlett: " << same << L"\n";
         return 0;
     }
     if (!option.empty()) return 1;
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     auto result = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_OUTPUT), nullptr,
                                   outputDialog, reinterpret_cast<LPARAM>(devices.Get()));
     return result == -1 ? 1 : 0;

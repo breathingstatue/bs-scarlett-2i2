@@ -45,8 +45,8 @@ public:
     void getErrorMessage(char* msg) override { if (msg) strcpy_s(msg, 124, error); }
     ASIOError start() override {
         if (!prepared || audio.worker.joinable()) return ASE_InvalidMode;
-        // A standalone settings change also applies when Live restarts existing buffers.
-        try { audio.shareOutput = requested.shareOutput = readSettings().shareOutput; }
+        // Keep the prepared block size and latency until the host reopens.
+        try { audio.shareOutput = readSettings().shareOutput; }
         catch (...) { strcpy_s(error, "Cannot read Windows playback setting"); return ASE_HWMalfunction; }
         if (audio.start()) return ASE_OK;
         strcpy_s(error, audio.startError[0] ? audio.startError : "Could not start audio worker");
@@ -65,7 +65,7 @@ public:
     ASIOError getLatencies(long* in, long* out) override {
         if (!in || !out) return ASE_InvalidParameter;
         *in = prepared ? audio.inputLatency.load() : 2 * requested.frames;
-        *out = prepared ? audio.outputLatency.load() : 3 * requested.frames;
+        *out = prepared ? audio.outputLatency.load() : outputEstimate(requested);
         return ASE_OK;
     }
     ASIOError getBufferSize(long* min, long* max, long* preferred, long* granularity) override {
@@ -120,8 +120,9 @@ public:
         }
         audio.frames = size;
         audio.shareOutput = requested.shareOutput;
+        audio.recordingReserve = requested.recordingReserve;
         audio.inputLatency = 2 * size;
-        audio.outputLatency = 3 * size;
+        audio.outputLatency = outputEstimate(requested);
         audio.callbacks = *cb;
         audio.timeInfo = cb->bufferSwitchTimeInfo && cb->asioMessage && cb->asioMessage(kAsioSupportsTimeInfo, 0, nullptr, nullptr) == 1;
         for (long i = 0; i < count; ++i) {
@@ -150,10 +151,11 @@ public:
             auto selection = readSettings();
             auto previous = selection;
             if (!editSettings(parent, selection)) return ASE_OK;
-            if (selection.frames != previous.frames || selection.shareOutput != previous.shareOutput)
+            if (settingText(selection) != settingText(previous))
                 saveSettings(selection);
-            if (selection.frames == requested.frames && selection.shareOutput == requested.shareOutput &&
-                (!prepared || (selection.frames == audio.frames && selection.shareOutput == audio.shareOutput))) return ASE_OK;
+            if (settingText(selection) == settingText(requested) &&
+                (!prepared || (selection.frames == audio.frames && selection.shareOutput == audio.shareOutput &&
+                               selection.recordingReserve == audio.recordingReserve))) return ASE_OK;
             requested = selection;
         } catch (const std::exception& e) {
             strncpy_s(error, e.what(), _TRUNCATE);

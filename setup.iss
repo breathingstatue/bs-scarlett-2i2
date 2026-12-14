@@ -1,9 +1,9 @@
 [Setup]
 AppId=Scarlett2i2Personal
 AppName=BS Scarlett 2i2
-AppVersion=0.5.3
+AppVersion=0.5.7
 AppPublisher=Breathing Statue
-VersionInfoVersion=0.5.3.0
+VersionInfoVersion=0.5.7.0
 VersionInfoCompany=Breathing Statue
 AppCopyright=Copyright (C) 2026 Breathing Statue
 MinVersion=10.0.22000
@@ -21,7 +21,7 @@ CloseApplications=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#BuildDir}
-OutputBaseFilename=BS-Scarlett-2i2-0.5.3-Setup
+OutputBaseFilename=BS-Scarlett-2i2-0.5.7-Setup
 SetupIconFile=wrench-windows.ico
 UninstallDisplayIcon={app}\ScarlettSettings.exe
 
@@ -56,14 +56,13 @@ Root: HKLM64; Subkey: "SOFTWARE\Classes\CLSID\{{106C2CFB-821B-4398-ABC0-3E8971AB
 [Icons]
 Name: "{group}\BS Scarlett 2i2 Settings"; Filename: "{app}\ScarlettSettings.exe"; IconFilename: "{app}\ScarlettSettings.exe"; IconIndex: 0
 Name: "{group}\BS Scarlett 2i2 Windows Output"; Filename: "{app}\ScarlettWindows.exe"; Check: WithWindows
-Name: "{group}\Reconnect BS Scarlett"; Filename: "{app}\ScarlettWindows.exe"; Parameters: "--reconnect"; Check: WithWindows
 
 [UninstallRun]
 Filename: "{app}\ScarlettWindows.exe"; Parameters: "--uninstall"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "DisableWindowsOutput"
 
 [InstallDelete]
 Type: files; Name: "{group}\BS Scarlett 2i2 Windows Output.lnk"; Check: not WithWindows
-Type: files; Name: "{group}\Reconnect BS Scarlett.lnk"; Check: not WithWindows
+Type: files; Name: "{group}\Reconnect BS Scarlett.lnk"
 Type: files; Name: "{app}\ScarlettWindows.exe"; Check: not WithWindows
 Type: files; Name: "{commonprograms}\Scarlett 2i2 Personal\Scarlett Personal Settings.lnk"
 Type: dirifempty; Name: "{commonprograms}\Scarlett 2i2 Personal"
@@ -121,7 +120,7 @@ begin
       SuppressibleMsgBox('Windows could not register BS Early Start. Audio will use regular Windows startup at sign-in.',
                          mbInformation, MB_OK, IDOK)
     else if Code <> 0 then
-      MsgBox('After restart, open BS Scarlett 2i2 Windows Output and choose Enable output to finish setup.',
+      MsgBox('After restart, open BS Scarlett 2i2 Windows Output and choose Enable helper to finish setup.',
              mbInformation, MB_OK);
   end;
 end;
