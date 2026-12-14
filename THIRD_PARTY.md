@@ -16,9 +16,9 @@ The release installer contains the original unmodified standard ZIP as a separat
 
 Pack 46’s readme requires the author’s permission for integration. VB-Audio’s published [distribution rules](https://vb-audio.com/Services/licensing.htm) explicitly allow embedding the standard package unchanged when the donationware conditions are met. Preserve attribution, the donation opportunity and the original package. Professional or organisational use may require paid licences. Check the current terms before redistributing. This permission does not cover the additional A+B or C+D packages.
 
-## Focusrite USB Audio
+## Hardware names
 
-The underlying Focusrite USB driver is a separate prerequisite supplied by [Focusrite](https://downloads.focusrite.com/focusrite). Its software and firmware are not distributed here. Focusrite and Scarlett are names of their respective owner.
+Focusrite and Scarlett are trademarks of their respective owner. This project distributes no interface firmware or software from the hardware manufacturer.
 
 ## Inno Setup
 

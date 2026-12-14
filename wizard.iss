@@ -18,13 +18,15 @@ begin
     'Both options include the x64 ASIO driver and settings panel.',
     'DAW only leaves Windows playback with your usual speakers.' + #13#10#13#10 +
     'DAW and Windows uses the standard VB-CABLE from VB-Audio. Setup reuses an existing cable or opens the included VB-Audio installer. Choose Install Driver there.' + #13#10#13#10 +
-    'The Windows option assigns CABLE Input to BS Scarlett 2i2, disables CABLE In 16ch and starts the helper at sign-in. Choose DAW only if you need that cable elsewhere.',
+    'This assigns CABLE Input to BS Scarlett, disables CABLE In 16ch and adds a BS Early Start task for audio at sign-in. Choose DAW only if you need the cable elsewhere.',
     True, False);
   Mode.Add('DAW only');
   Mode.Add('DAW and Windows (includes VB-CABLE)');
   Mode.SelectedValueIndex := 0;
   if RegValueExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run',
                     'BS Scarlett 2i2 Windows Audio') then
+    Mode.SelectedValueIndex := 1;
+  if CompareText(ExpandConstant('{param:BSMODE|}'), 'windows') = 0 then
     Mode.SelectedValueIndex := 1;
 end;
 
@@ -38,6 +40,7 @@ begin
     else
       Result := Result + Space + 'Install the included standard VB-CABLE package.';
     Result := Result + NewLine + Space + 'Use stereo playback and disable CABLE In 16ch.';
+    Result := Result + NewLine + Space + 'Schedule BS Early Start for audio at sign-in.';
   end else
     Result := Result + Space + 'DAW only. Remove any previous BS Windows helper.';
   Result := Result + NewLine + NewLine + 'Restart Windows before using the driver.';

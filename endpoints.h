@@ -9,7 +9,7 @@ struct Failure { const char* operation; HRESULT code; };
 inline void check(HRESULT hr, const char* operation) {
     if (FAILED(hr)) throw Failure{operation, hr};
 }
-Microsoft::WRL::ComPtr<IMMDevice> findEndpoint(IMMDeviceEnumerator* devices, EDataFlow flow);
+Microsoft::WRL::ComPtr<IMMDevice> findEndpoint(IMMDeviceEnumerator* devices, EDataFlow flow, std::wstring* parent = nullptr);
 Microsoft::WRL::ComPtr<IMMDevice> findVirtualOutput(IMMDeviceEnumerator* devices, bool allowSetup = false);
 Microsoft::WRL::ComPtr<IMMDevice> wideCable(IMMDeviceEnumerator* devices);
 inline constexpr wchar_t virtualName[] = L"BS Scarlett 2i2";

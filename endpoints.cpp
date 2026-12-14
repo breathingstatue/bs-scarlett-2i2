@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <initguid.h>
 #include "endpoints.h"
+#include "usb_audio.h"
 #include "cable.h"
 #include <functiondiscoverykeys_devpkey.h>
 
@@ -15,6 +16,7 @@ std::wstring property(IPropertyStore* props, REFPROPERTYKEY key) {
     PropVariantClear(&value);
     return result;
 }
+constexpr PROPERTYKEY parentId{{0xb3f8fa53,0x0004,0x438e,{0x90,0x03,0x51,0xa4,0x6e,0x13,0x9b,0xfc}},2};
 }
 
 std::wstring endpointName(IMMDevice* device) {
@@ -51,11 +53,15 @@ ComPtr<IMMDevice> findUnique(IMMDeviceEnumerator* devices, EDataFlow flow, Predi
 }
 }
 
-ComPtr<IMMDevice> findEndpoint(IMMDeviceEnumerator* devices, EDataFlow flow) {
+ComPtr<IMMDevice> findEndpoint(IMMDeviceEnumerator* devices, EDataFlow flow, std::wstring* parent) {
     // Windows lets users rename the endpoint independently of the USB adapter.
-    return findUnique(devices, flow, [](IPropertyStore* props) {
-        return !_wcsicmp(property(props, PKEY_DeviceInterface_FriendlyName).c_str(), L"Focusrite USB Audio") ||
-               !_wcsicmp(property(props, PKEY_Device_MatchingDeviceId).c_str(), L"FocusriteUSB\\Audio&Adapter");
+    return findUnique(devices, flow, [parent](IPropertyStore* props) {
+        auto id = property(props, parentId);
+        if (!matchesInterface(property(props, PKEY_DeviceInterface_FriendlyName),
+                              property(props, PKEY_Device_MatchingDeviceId),
+                              property(props, PKEY_Device_DriverInfPath), id)) return false;
+        if (parent) *parent = id;
+        return true;
     }, flow == eRender ? "Find Scarlett speakers" : "Find Scarlett analogue inputs");
 }
 

@@ -1,5 +1,6 @@
 #include "sharing.h"
 #include "bridge.h"
+#include "early_start.h"
 #include "restart.h"
 #include "resource.h"
 #include <functiondiscoverykeys_devpkey.h>
@@ -12,8 +13,6 @@
 namespace {
 using namespace scarlett;
 using Microsoft::WRL::ComPtr;
-constexpr wchar_t runKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-constexpr wchar_t runValue[] = L"BS Scarlett 2i2 Windows Audio";
 
 // Windows 11 policy interface for stereo labelling and 16-channel visibility.
 struct __declspec(uuid("f8679f50-850a-41cf-9c72-430f290290c8")) Policy : IUnknown {
@@ -86,6 +85,7 @@ void setWideVisible(IMMDeviceEnumerator* devices, bool visible) {
 }
 
 void disable(IMMDeviceEnumerator* devices) {
+    configureEarlyStart(L"");
     stopBridge();
     auto result = RegDeleteKeyValueW(HKEY_CURRENT_USER, runKey, runValue);
     if (result != ERROR_FILE_NOT_FOUND) check(HRESULT_FROM_WIN32(result), "Remove Windows playback startup entry");
@@ -128,13 +128,13 @@ std::wstring startupCommand(const std::wstring& exe, const wchar_t* option) {
     return command;
 }
 
-void enable(HWND window, IMMDeviceEnumerator* devices) {
+void enable(HWND window, IMMDeviceEnumerator* devices, bool firstRun = false) {
     const auto exe = helperPath(window);
     auto cable = findVirtualOutput(devices, true);
     if (window) {
         std::wstring prompt = L"Use " + endpointName(cable.Get()) + L" for BS Scarlett 2i2?\n\n"
             L"This dedicates the stereo VB-CABLE output to the Scarlett, disables CABLE In 16ch "
-            L"and starts the helper at sign-in. Select your preferred output in Windows Sound.";
+            L"and enables BS Early Start for audio at sign-in. Select your preferred output in Windows Sound.";
         if (MessageBoxW(window, prompt.c_str(), virtualName, MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return;
     }
     // The USB interface may still be disconnected at sign-in.
@@ -147,6 +147,7 @@ void enable(HWND window, IMMDeviceEnumerator* devices) {
         renameCable(cable.Get(), virtualName);
     }
     auto command = startupCommand(exe, L"--run");
+    if (!firstRun) configureEarlyStart(exe);
     STARTUPINFOW startup{sizeof(startup)};
     PROCESS_INFORMATION process{};
     if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process))
@@ -259,12 +260,19 @@ void levels(IMMDeviceEnumerator* devices) {
 int dispatch(std::wstring option) {
     if (option == L"--mark-restart") return requireRestart();
     if (option == L"--stage-windows") {
-        startupCommand(helperPath(nullptr), L"--first-run");
-        return 0;
+        auto exe = helperPath(nullptr);
+        startupCommand(exe, L"--first-run");
+        return configureEarlyStart(exe) ? 0 : ERROR_NOT_SUPPORTED;
     }
     if (option != L"--uninstall" && option != L"--stop" && option != L"--status" && restartPending()) {
         if (option.empty()) MessageBoxW(nullptr, L"Restart Windows to finish installation.", virtualName, MB_OK);
         return ERROR_SUCCESS_REBOOT_REQUIRED;
+    }
+    if (option == L"--early-start") {
+        wchar_t self[32768]{};
+        auto n = GetModuleFileNameW(nullptr, self, ARRAYSIZE(self));
+        if (!n || n >= ARRAYSIZE(self)) return ERROR_BAD_PATHNAME;
+        return earlyStart(self);
     }
     if (option == L"--run") return runBridge();
     if (option == L"--resume") return enabled() ? runBridge() : 0;
@@ -272,14 +280,20 @@ int dispatch(std::wstring option) {
     if (option == L"--snapshot") { snapshotBridge(); return 0; }
     if (option == L"--stop") { stopBridge(); return 0; }
     ComPtr<IMMDeviceEnumerator> devices;
-    check(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
-                           IID_PPV_ARGS(&devices)), "Open device enumerator");
-    if (option == L"--levels") { levels(devices.Get()); return 0; }
-    if (option == L"--uninstall") { disable(devices.Get()); return 0; }
+    auto openDevices = [&] {
+        check(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
+                               IID_PPV_ARGS(&devices)), "Open device enumerator");
+    };
     if (option == L"--first-run") {
+        // The task and the normal Windows startup entry can arrive together.
+        Handle configuring(CreateEventW(nullptr, TRUE, FALSE, L"Local\\BSScarlett2i2.FirstRun"));
+        if (!configuring.value) return 1;
+        if (GetLastError() == ERROR_ALREADY_EXISTS || bridgeRunning() || !enabled()) return 0;
         int stereoReady = 0;
         for (int attempt = 0; attempt < 30; ++attempt) {
             try {
+                // Task Scheduler may start us before the Windows audio service is ready.
+                openDevices();
                 findVirtualOutput(devices.Get(), true);
                 // The two pins can appear at different times after installation.
                 if (!wideCable(devices.Get()) && ++stereoReady < 6) {
@@ -288,13 +302,16 @@ int dispatch(std::wstring option) {
                 }
                 break;
             } catch (Failure e) {
-                if (e.code != HRESULT_FROM_WIN32(ERROR_NOT_FOUND) || attempt == 29) throw;
+                if (attempt == 29 || e.code == E_UNEXPECTED) throw;
                 Sleep(1000);
             }
         }
-        enable(nullptr, devices.Get());
+        if (enabled() && !bridgeRunning()) enable(nullptr, devices.Get(), true);
         return 0;
     }
+    openDevices();
+    if (option == L"--levels") { levels(devices.Get()); return 0; }
+    if (option == L"--uninstall") { disable(devices.Get()); return 0; }
     if (option == L"--enable-installed") {
         if (!enabled() || !bridgeRunning()) enable(nullptr, devices.Get());
         return 0;

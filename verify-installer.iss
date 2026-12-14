@@ -1,7 +1,7 @@
 ; Non-elevated check for the shared wizard and payload. No system changes.
 [Setup]
 AppName=BS Scarlett package check
-AppVersion=0.4.0
+AppVersion=0.5.1
 DefaultDirName={tmp}\PackageCheck
 OutputDir={#BuildDir}
 OutputBaseFilename=VerifyPackage
@@ -22,10 +22,15 @@ var
   Folder, Error: String;
 begin
   CreateModePage;
+  if not WithWindows then RaiseException('Windows setup option was not selected');
   Mode.SelectedValueIndex := 0;
   if WithWindows then RaiseException('DAW-only selection failed');
+  if Pos('BS Early Start', UpdateReadyMemo(' ', #13#10, '', '', '', '', '', '')) <> 0 then
+    RaiseException('Unexpected early start in DAW-only mode');
   Mode.SelectedValueIndex := 1;
   if not WithWindows then RaiseException('Windows selection failed');
+  if Pos('BS Early Start', UpdateReadyMemo(' ', #13#10, '', '', '', '', '', '')) = 0 then
+    RaiseException('Missing early start in Windows mode');
   ExtractTemporaryFile('SetupControl.exe');
   if not FileExists(ExpandConstant('{tmp}\SetupControl.exe')) then RaiseException('Missing control');
   Folder := ExpandConstant('{tmp}\VBCABLE');

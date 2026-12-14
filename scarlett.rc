@@ -1,6 +1,32 @@
 #include <windows.h>
 #include "resource.h"
 
+1 VERSIONINFO
+FILEVERSION 0,5,1,0
+PRODUCTVERSION 0,5,1,0
+FILEOS VOS_NT_WINDOWS32
+#ifdef ScarlettPersonal_EXPORTS
+FILETYPE VFT_DLL
+#else
+FILETYPE VFT_APP
+#endif
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "Breathing Statue"
+            VALUE "FileVersion", "0.5.1.0"
+            VALUE "ProductName", "BS Scarlett 2i2"
+            VALUE "ProductVersion", "0.5.1"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
+
 IDD_SETTINGS DIALOGEX 0, 0, 238, 139
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "BS Scarlett 2i2"

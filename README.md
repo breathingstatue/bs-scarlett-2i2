@@ -4,7 +4,7 @@
 
 Record two analogue inputs and play through two monitor outputs at 44.1 kHz. The optional Windows helper lets you send music, videos and other desktop audio to the same interface while your DAW is open.
 
-> I made this driver because I use a Lenovo YOGA with an ARM processor. The official audio drivers and the other custom drivers I tried didn’t work well enough with my Scarlett 2i2 3rd Gen.
+> I made this because I use a Lenovo YOGA with an ARM processor. I couldn’t get my Scarlett 2i2 3rd Gen working well enough with the other options I tried.
 >
 > So enjoy and peace out.  
 > **Breathing Statue**
@@ -13,11 +13,15 @@ Record two analogue inputs and play through two monitor outputs at 44.1 kHz. The
 
 This project grew out of testing with **Ableton Live 11 x64** on a Windows 11 Arm laptop. The ASIO DLL is x64. Native Arm64 and 32-bit hosts cannot load it directly. Other Scarlett generations, other DAWs and Intel/AMD PCs have not been verified.
 
-Install the [Focusrite USB Audio driver](https://downloads.focusrite.com/focusrite) separately. Connect your 2i2 and check that its speakers and analogue inputs appear in Windows Sound. BS Scarlett uses those endpoints through WASAPI. It depends on the underlying USB driver even if the vendor’s ASIO option did not work in your DAW.
+Connect your 2i2 and give Windows a moment to set it up. In **Settings → System → Sound**, check that the interface appears under both **Output** and **Input**. The inputs may be labelled **Microphone**.
+
+BS Scarlett automatically detects the interface, including when Windows uses its built-in USB Audio 2.0 support. Leave your existing USB setup in place. If you have several audio interfaces connected, keep just one 2i2 connected while setting up.
+
+**New in 0.5.1** — The **DAW and Windows** option includes BS Early Start. It starts the audio helper at sign-in, including the first sign-in after installation. Windows can still take a moment to initialise the interface and virtual cable.
 
 ## Install
 
-1. In **Releases**, download `BS-Scarlett-2i2-0.4.0-Setup.exe`. The project installer is unsigned. Check its SHA-256 against the release checksum file. Save your work and close your DAW.
+1. In **Releases**, download `BS-Scarlett-2i2-0.5.1-Setup.exe`. The project installer is unsigned. Check its SHA-256 against `SHA256SUMS.txt`. Save your work and close your DAW.
 2. Run Setup with administrator approval. Choose the option that fits your setup.
 
 | Option | What it installs | Choose it when… |
@@ -27,7 +31,7 @@ Install the [Focusrite USB Audio driver](https://downloads.focusrite.com/focusri
 
 3. If the **VB-Audio** installer opens, choose **Install Driver** and let it finish. The standard package is included. Setup reuses an existing installation. This option dedicates the stereo **CABLE Input** to BS Scarlett and disables **CABLE In 16ch**. This can change other apps’ routing.
 4. Choose **Restart now** or **Restart later**. **Restart Windows before using the driver in either mode.** Signing out is insufficient. Setup leaves running programs alone and replaces locked files during restart.
-5. After signing in, give Windows a moment to initialise the audio devices. For desktop playback, press **Win + Ctrl + V** and select **BS Scarlett 2i2 (VB-Audio Virtual Cable)**. You can still select the physical Focusrite speakers separately.
+5. After signing in, give Windows a moment to initialise the audio devices. If you chose **DAW and Windows**, press **Win + Ctrl + V** and select **BS Scarlett 2i2 (VB-Audio Virtual Cable)**. Recheck this selection if Windows changes the default output after you reconnect the interface.
 
 ## Set up your DAW
 
@@ -44,7 +48,9 @@ Change these settings in **Hardware Setup** between takes. Inputs remain exclusi
 
 ## Windows playback and recovery
 
-The helper starts at sign-in for the installing user. It forwards the stereo virtual mix to the Focusrite using [WASAPI loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording). Protected streams may be unavailable. The helper buffers about 30 ms to accommodate clock drift. Monitor instruments through your DAW or the hardware.
+BS Early Start uses a scheduled task for the installing user. It runs with normal permissions on battery or AC power. The regular Windows startup entry stays available as a fallback. To use regular startup alone, disable **BS Scarlett 2i2 Early Start** for your account in Task Scheduler. **DAW only** installs no startup task.
+
+The helper forwards the stereo virtual mix to the interface using [WASAPI loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording). Protected streams may be unavailable. The helper buffers about 30 ms to accommodate clock drift. Monitor instruments through your DAW or the hardware.
 
 If playback cuts out, the helper checks for stalled clocks, a blocked queue and missing audio packets. It can reopen the route automatically. Windows can still report healthy audio while the analogue outputs are silent.
 
@@ -58,7 +64,7 @@ Settings and numeric reports are in `%USERPROFILE%\CodexLocal\ScarlettDriver`. T
 
 Rerun the installer to change modes. Choosing **DAW only** on an upgrade removes the previous Windows helper. To return the cable to other applications, switch Windows to another output and choose **Disable output** in the helper. It restores the stereo label and 16-channel visibility when it changed them and can still identify the same endpoints.
 
-Remove BS Scarlett from **Settings → Apps → Installed apps**. VB-CABLE and Focusrite USB Audio remain installed. Remove them separately only if you no longer need them.
+Remove BS Scarlett from **Settings → Apps → Installed apps**. VB-CABLE remains installed. Remove it separately only if you no longer need it.
 
 ## Build and licence
 
@@ -66,6 +72,6 @@ See [Build from source](docs/build.md) and [third-party notices](THIRD_PARTY.md)
 
 - **Steinberg Media Technologies GmbH** provides the ASIO SDK, used under GPLv3. ASIO is a registered trademark of Steinberg Media Technologies GmbH.
 - **VB-Audio** provides [VB-CABLE](https://www.vb-cable.com/). It is separately licensed donationware. Contributions are welcome. See the [distribution and professional-use terms](https://vb-audio.com/Services/licensing.htm).
-- **Focusrite** provides the required USB driver separately. The installer uses **Inno Setup** by Jordan Russell and Martijn Laan.
+- **Inno Setup** by Jordan Russell and Martijn Laan builds the installer.
 
 This is a community project by Breathing Statue. It has no affiliation with or endorsement from Focusrite, Steinberg, VB-Audio, Ableton or Lenovo.

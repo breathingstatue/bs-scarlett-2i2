@@ -1,9 +1,10 @@
-BS Scarlett 2i2 0.4.0
+BS Scarlett 2i2 0.5.1
 By Breathing Statue
 
 An independent project for the Focusrite Scarlett 2i2 (3rd Gen).
 Designed for x64 audio software on Windows 11 on Arm.
-Install Focusrite USB Audio separately before using this driver.
+Connect the interface and let Windows finish setting it up.
+BS Scarlett detects the inputs and outputs automatically.
 
 DAW only
 Two inputs and two outputs at 44.1 kHz. No virtual cable required.
@@ -11,7 +12,9 @@ Two inputs and two outputs at 44.1 kHz. No virtual cable required.
 DAW and Windows
 Adds a stereo Windows playback device. This option takes over the
 standard VB-CABLE stereo output and disables CABLE In 16ch. It can
-affect other apps that use this cable. The helper starts at sign-in.
+affect other apps that use this cable. BS Early Start schedules the
+audio helper to run at sign-in for your account on battery or AC power.
+The normal Windows startup entry remains available as a fallback.
 
 VB-CABLE is donationware by VB-Audio. Contributions are welcome.
 Download, donate or purchase a licence at www.vb-cable.com.

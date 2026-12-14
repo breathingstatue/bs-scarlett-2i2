@@ -41,7 +41,7 @@ public:
         return ASIOTrue;
     }
     void getDriverName(char* name) override { if (name) strcpy_s(name, 32, driverName); }
-    long getDriverVersion() override { return 4; }
+    long getDriverVersion() override { return 5; }
     void getErrorMessage(char* msg) override { if (msg) strcpy_s(msg, 124, error); }
     ASIOError start() override {
         if (!prepared || audio.worker.joinable()) return ASE_InvalidMode;

@@ -1,5 +1,6 @@
 #include "audio.h"
 #include "endpoints.h"
+#include "usb_audio.h"
 #include "sharing.h"
 #include <audioclient.h>
 #include <avrt.h>
@@ -22,16 +23,16 @@ struct Scheduling {
     HANDLE handle = AvSetMmThreadCharacteristicsW(L"Pro Audio", &task);
     ~Scheduling() { if (handle) AvRevertMmThreadCharacteristics(handle); }
 };
-struct Frame { BYTE channel[2][3]; };
-static_assert(sizeof(Frame) == 6);
 
 REFERENCE_TIME duration(UINT frames) { return (10000000LL * frames + sampleRate / 2) / sampleRate; }
 struct Endpoint {
     ComPtr<IAudioClient> client;
+    std::wstring parent;
+    bool wide{};
     UINT capacity{};
     UINT periodFrames{};
     void open(IMMDeviceEnumerator* devices, EDataFlow flow, UINT frames, bool shared) {
-        auto device = findEndpoint(devices, flow);
+        auto device = findEndpoint(devices, flow, &parent);
         WAVEFORMATEXTENSIBLE format{};
         format.Format = {WAVE_FORMAT_EXTENSIBLE, 2, sampleRate, sampleRate * sizeof(Frame), sizeof(Frame), 24, 22};
         format.Samples.wValidBitsPerSample = 24;
@@ -56,9 +57,20 @@ struct Endpoint {
             check(client->GetBufferSize(&capacity), "Read shared endpoint capacity");
             return;
         }
-        if (FAILED(client->IsFormatSupported(AUDCLNT_SHAREMODE_EXCLUSIVE, &format.Format, nullptr))) {
+        auto supported = [&] {
+            const auto hr = client->IsFormatSupported(AUDCLNT_SHAREMODE_EXCLUSIVE, &format.Format, nullptr);
+            if (hr != AUDCLNT_E_UNSUPPORTED_FORMAT && hr != E_INVALIDARG)
+                check(hr, "Query exclusive sample format");
+            return hr == S_OK;
+        };
+        if (!supported()) {
             format.Format.wFormatTag = WAVE_FORMAT_PCM;
             format.Format.cbSize = 0;
+            if (!supported()) {
+                format.Format = {WAVE_FORMAT_EXTENSIBLE, 2, sampleRate, sampleRate * 8, 8, 32, 22};
+                if (!supported()) throw Failure{"No supported 24-bit format at 44100 Hz", AUDCLNT_E_UNSUPPORTED_FORMAT};
+                wide = true;
+            }
         }
         const char* openError = flow == eRender ? "Open Scarlett output exclusively at 44100 Hz" : "Open Scarlett input exclusively at 44100 Hz";
         REFERENCE_TIME minimum{};
@@ -84,6 +96,7 @@ struct Stats {
     uint64_t worstCallbackUs{};
     bool mmcss{};
     UINT renderCapacity{}, captureCapacity{};
+    bool wideOut{}, wideIn{};
     char error[124]{};
     void save(long frames, bool shareOutput) const noexcept {
         try {
@@ -93,6 +106,8 @@ struct Stats {
             std::ofstream out(file);
             out << "Buffer frames = " << frames << "\nSample rate = " << sampleRate
                 << "\nOutput mode = " << (shareOutput ? "shared" : "exclusive")
+                << "\nRender / capture client bits = " << (renderCapacity ? (wideOut ? 32 : 24) : 0)
+                << " / " << (captureCapacity ? (wideIn ? 32 : 24) : 0)
                 << "\nRender capacity (frames) = " << renderCapacity << "\nCapture capacity (frames) = " << captureCapacity
                 << "\nPro Audio MMCSS = " << mmcss << "\nHost callbacks = " << callbacks
                 << "\nRender queue observed empty (after startup) = " << emptyQueue
@@ -120,14 +135,15 @@ struct CaptureQueue {
             check(hr, "Read capture packet");
             if (!first && (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY)) ++stats.captureGaps;
             first = false;
-            auto packet = reinterpret_cast<const Frame*>(bytes);
+            const UINT stride = stats.wideIn ? 8 : sizeof(Frame);
             for (UINT i = 0; i < n; ++i) {
                 if (count == data.size()) {
                     read = (read + 1) % data.size();
                     --count;
                     ++stats.droppedInput;
                 }
-                data[(read + count++) % data.size()] = (flags & AUDCLNT_BUFFERFLAGS_SILENT) ? Frame{} : packet[i];
+                data[(read + count++) % data.size()] = (flags & AUDCLNT_BUFFERFLAGS_SILENT)
+                    ? Frame{} : readStereo(bytes + stride * i, stats.wideIn);
             }
             check(capture->ReleaseBuffer(n), "Release capture packet");
             if (!n) return;
@@ -201,9 +217,13 @@ void Audio::run() noexcept {
         check(out.client->GetService(IID_PPV_ARGS(&render)), "Get render service");
         if (recording) {
             in.open(devices.Get(), eCapture, frames, false);
+            if (_wcsicmp(out.parent.c_str(), in.parent.c_str()))
+                throw Failure{"Scarlett inputs and outputs belong to different devices", E_UNEXPECTED};
             check(in.client->GetService(IID_PPV_ARGS(&capture)), "Get capture service");
         }
         stats.renderCapacity = out.capacity;
+        stats.wideOut = out.wide;
+        stats.wideIn = in.wide;
         stats.captureCapacity = in.capacity;
         const UINT block = static_cast<UINT>(frames);
         const UINT target = std::min(out.capacity, 3 * std::max(block, out.periodFrames));
@@ -256,12 +276,12 @@ void Audio::run() noexcept {
                 // Submit the previous half before entering Live, leaving queued audio while it processes.
                 BYTE* bytes{};
                 check(render->GetBuffer(block, &bytes), "Acquire render buffer");
-                auto packet = reinterpret_cast<Frame*>(bytes);
+                const UINT stride = out.wide ? 8 : sizeof(Frame);
                 for (UINT i = 0; i < block; ++i) {
                     Frame frame{};
                     for (int ch = 0; ch < 2; ++ch)
                         if (output[ch].active) memcpy(frame.channel[ch], &output[ch].half[half ^ 1][3*i], 3);
-                    packet[i] = frame;
+                    writeStereo(bytes + stride * i, frame, out.wide);
                 }
                 check(render->ReleaseBuffer(block, 0), "Submit render buffer");
                 padding += block;

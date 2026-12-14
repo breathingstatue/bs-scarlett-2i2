@@ -10,7 +10,7 @@ $BuildRoot = [IO.Path]::GetFullPath($BuildRoot)
 $PackageCache = [IO.Path]::GetFullPath($PackageCache)
 $build = Join-Path $BuildRoot 'build'
 $out = Join-Path $BuildRoot 'release'
-$name = 'BS-Scarlett-2i2-0.4.0'
+$name = 'BS-Scarlett-2i2-0.5.1'
 & "$PSScriptRoot\build.ps1" -InnoCompiler $InnoCompiler -BuildRoot $BuildRoot -PackageCache $PackageCache
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 $cable = Join-Path $PackageCache 'VBCABLE_Driver_Pack46.zip'
@@ -21,7 +21,7 @@ $tempBefore = $env:TEMP
 $tmpBefore = $env:TMP
 try {
     $env:TEMP = $env:TMP = $build
-    $check = Start-Process -FilePath "$build\VerifyPackage.exe" -WindowStyle Hidden -Wait -PassThru -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="' + $log + '"')
+    $check = Start-Process -FilePath "$build\VerifyPackage.exe" -WindowStyle Hidden -Wait -PassThru -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/BSMODE=windows',('/LOG="' + $log + '"')
     if ($check.ExitCode -ne 0 -or !(Select-String -LiteralPath $log -SimpleMatch 'PASS: both mode selections')) {
         throw "Package check failed. See $log"
     }

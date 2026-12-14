@@ -62,7 +62,7 @@ void checkInstalled(IASIO* driver, DWORD helper) {
     for (bool share : {true, false}) {
         saveSettings({256, share});
         callbacks = 0;
-        require(driver->start() == ASE_OK, "Start installed ASIO");
+        require(driver->start() == ASE_OK, "Start ASIO with Windows helper");
         send();
         require(callbacks > 10 && exclusiveRequested() != share, "ASIO mode mismatch");
         require(activeSession(output.Get(), helper) == share, "Unexpected helper state during ASIO");
@@ -75,12 +75,12 @@ void checkInstalled(IASIO* driver, DWORD helper) {
     driver->disposeBuffers();
 }
 
-void runTest(DWORD helper) {
+void runTest(DWORD helper, bool local) {
     // Both the host and the adjacent DLL use disposable settings in this process only.
     auto profile = localFolder() / L"verification" / (L"route-" + std::to_wstring(ticks()));
     require(SetEnvironmentVariableW(L"USERPROFILE", profile.c_str()) != FALSE, "Set test profile");
     saveSettings({256, true});
-    auto driver = loadDriver(!helper);
+    auto driver = loadDriver(local);
     require(driver->init(nullptr), "Initialize local ASIO driver");
     ASIOBufferInfo channels[] = {{0,0,{}},{0,1,{}}};
     ASIOCallbacks cb{onSwitch, rateChanged, message, nullptr};
@@ -145,7 +145,14 @@ void runTest(DWORD helper) {
 int main(int argc, char** argv) {
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;
     int result = 1;
-    try { runTest(argc == 2 ? std::stoul(argv[1]) : 0); result = 0; }
+    try {
+        const bool local = argc == 3 && std::string(argv[1]) == "--local";
+        require(argc <= 2 || local, "TestRouting [--local] [helper-pid]");
+        const DWORD helper = argc == 1 ? 0 : std::stoul(argv[argc-1]);
+        require(argc == 1 || helper, "Expected a nonzero helper PID");
+        runTest(helper, local || !helper);
+        result = 0;
+    }
     catch (scarlett::Failure e) { std::cerr << e.operation << " 0x" << std::hex << e.code << '\n'; }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; }
     CoUninitialize();

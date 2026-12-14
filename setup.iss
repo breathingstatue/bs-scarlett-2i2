@@ -1,9 +1,9 @@
 [Setup]
 AppId=Scarlett2i2Personal
 AppName=BS Scarlett 2i2
-AppVersion=0.4.0
+AppVersion=0.5.1
 AppPublisher=Breathing Statue
-VersionInfoVersion=0.4.0.0
+VersionInfoVersion=0.5.1.0
 VersionInfoCompany=Breathing Statue
 AppCopyright=Copyright (C) 2026 Breathing Statue
 MinVersion=10.0.22000
@@ -21,13 +21,13 @@ CloseApplications=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#BuildDir}
-OutputBaseFilename=BS-Scarlett-2i2-0.4.0-Setup
+OutputBaseFilename=BS-Scarlett-2i2-0.5.1-Setup
 UninstallDisplayIcon={app}\ScarlettSettings.exe
 
 [Messages]
 WizardInfoBefore=Driver information and credits
 WelcomeLabel1=BS Scarlett 2i2%nby Breathing Statue
-WelcomeLabel2=Get your Scarlett 2i2 (3rd Gen) working with an x64 DAW on Windows 11. You can also add a separate stereo output for Windows apps.%n%nInstall the Focusrite USB driver first. Close your DAW and save your work before continuing.%n%nWindows must restart before you use this version.
+WelcomeLabel2=Use your Scarlett 2i2 (3rd Gen) with an x64 DAW on Windows 11. You can also add a separate stereo output for Windows apps.%n%nBS Scarlett detects the connected interface automatically. Close your DAW and save your work before continuing.%n%nRestart Windows before using this version.
 FinishedRestartLabel=Restart Windows to finish installing BS Scarlett 2i2. The new driver needs a restart before use. If you chose Windows playback, sign in again and select BS Scarlett 2i2 in Sound settings.
 YesRadio=&Restart now
 NoRadio=Restart &later
@@ -113,7 +113,13 @@ begin
     RaiseException('Could not set the restart requirement. Restart Windows before use.');
   if WithWindows then begin
     if not ExecAsOriginalUser(ExpandConstant('{tmp}\SetupControl.exe'), '--stage-windows', '',
-                              SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+                              SW_HIDE, ewWaitUntilTerminated, Code) then
+      Code := -1;
+    Log(Format('BS Scarlett Windows startup registration result %d', [Code]));
+    if Code = 50 then
+      SuppressibleMsgBox('Windows could not register BS Early Start. Audio will use regular Windows startup at sign-in.',
+                         mbInformation, MB_OK, IDOK)
+    else if Code <> 0 then
       MsgBox('After restart, open BS Scarlett 2i2 Windows Output and choose Enable output to finish setup.',
              mbInformation, MB_OK);
   end;
